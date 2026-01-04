@@ -296,6 +296,11 @@ body {
     white-space: nowrap;
     flex-shrink: 0;
   }
+
+  /* Hide sidebar on mobile when viewing other tabs */
+  .admin-sidebar.mobile-hide {
+    display: none;
+  }
 }
 
 /* Animation */

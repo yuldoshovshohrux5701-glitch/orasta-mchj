@@ -199,7 +199,7 @@ export default function AdminDashboard() {
             <div className="admin-main-grid">
 
                 {/* Left: Driver List & Alerts */}
-                <div className="admin-sidebar shadow-sm">
+                <div className={`admin-sidebar shadow-sm ${activeTab !== 'list' ? 'mobile-hide' : ''}`}>
 
                     {/* ALERTS SECTION (New) */}
                     <div style={{ padding: '1rem', background: '#FFF1F2', borderBottom: '1px solid #FECDD3' }}>
