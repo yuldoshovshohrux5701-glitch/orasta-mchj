@@ -1,23 +1,31 @@
-const CACHE_NAME = 'orasta-v2'; // Incremented version to force cache refresh
-const ASSETS = [
-    '/',
-    '/index.html',
-    '/manifest.json',
-    '/logo.png'
-];
+// EMERGENCY CACHE CLEAR - Self-destructing Service Worker
+// This will clear ALL caches and unregister itself
 
 self.addEventListener('install', (event) => {
+    console.log('🧹 Emergency cache clear initiated');
     event.waitUntil(
-        caches.open(CACHE_NAME).then((cache) => {
-            return cache.addAll(ASSETS);
+        caches.keys().then((cacheNames) => {
+            return Promise.all(
+                cacheNames.map((cacheName) => {
+                    console.log('Deleting cache:', cacheName);
+                    return caches.delete(cacheName);
+                })
+            );
+        }).then(() => {
+            console.log('✅ All caches cleared');
+            return self.skipWaiting();
         })
     );
 });
 
-self.addEventListener('fetch', (event) => {
-    event.respondWith(
-        caches.match(event.request).then((response) => {
-            return response || fetch(event.request);
+self.addEventListener('activate', (event) => {
+    console.log('🔥 Self-destructing Service Worker activated');
+    event.waitUntil(
+        self.registration.unregister().then(() => {
+            console.log('✅ Service Worker unregistered');
+            return self.clients.matchAll();
+        }).then((clients) => {
+            clients.forEach(client => client.navigate(client.url));
         })
     );
 });
