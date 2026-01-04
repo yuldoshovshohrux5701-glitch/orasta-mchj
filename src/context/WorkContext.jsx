@@ -210,10 +210,8 @@ export const WorkProvider = ({ children }) => {
                 // FALLBACK SPEED CALCULATION
                 // If browser doesn't report it (common), calculate from distance
                 if (speed === null || speed === 0) {
-                    if (timeDelta > 0 && dist > 3) { // Increased threshold to 3m to filter GPS drift
+                    if (timeDelta > 0 && dist > 1) { // 1m threshold for noise
                         calculatedSpeed = dist / timeDelta;
-                    } else {
-                        calculatedSpeed = 0; // Force 0 if movement is too small (likely GPS drift)
                     }
                 }
 

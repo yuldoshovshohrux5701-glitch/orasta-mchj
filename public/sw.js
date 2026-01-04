@@ -1,4 +1,4 @@
-const CACHE_NAME = 'orasta-v1';
+const CACHE_NAME = 'orasta-v2'; // Incremented version to force cache refresh
 const ASSETS = [
     '/',
     '/index.html',
