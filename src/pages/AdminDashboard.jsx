@@ -58,7 +58,7 @@ export default function AdminDashboard() {
         }));
 
     return (
-        <div className="admin-container fade-in" style={{ paddingBottom: '80px', height: '100vh' }}>
+        <div className="admin-container fade-in" style={{ paddingBottom: '80px', height: '100vh', display: 'flex', flexDirection: 'column' }}>
 
             {/* Admin Header */}
             <div className="glass-header flex-between" style={{ padding: '1rem' }}>
@@ -99,7 +99,7 @@ export default function AdminDashboard() {
             </div>
 
             {/* Stats Bar */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '1rem', padding: '1rem' }}>
+            <div className="admin-stats-grid">
                 <div className="card" style={{ padding: '1rem', display: 'flex', alignItems: 'center', gap: '1rem' }}>
                     <div style={{ width: '48px', height: '48px', borderRadius: '12px', background: 'linear-gradient(135deg, #10B981 0%, #059669 100%)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                         <Users size={24} color="white" />
@@ -143,7 +143,7 @@ export default function AdminDashboard() {
             </div>
 
             {/* Navigation Tabs */}
-            <div style={{ padding: '0 1rem', display: 'flex', gap: '0.5rem', marginBottom: '1rem', flexWrap: 'wrap' }}>
+            <div className="admin-nav-tabs">
                 <button
                     className={`btn ${activeTab === 'list' ? 'btn-primary' : 'btn-outline'}`}
                     onClick={() => setActiveTab('list')}
@@ -196,16 +196,10 @@ export default function AdminDashboard() {
             </div>
 
             {/* Main Content */}
-            <div className="dashboard-grid" style={{
-                display: 'flex',
-                flex: 1,
-                gap: '1rem',
-                overflow: 'hidden',
-                flexDirection: 'row'
-            }}>
+            <div className="admin-main-grid">
 
                 {/* Left: Driver List & Alerts */}
-                <div className="card flex-col" style={{ flex: '0 0 350px', overflowY: 'auto', padding: '0', background: 'white' }}>
+                <div className="admin-sidebar shadow-sm">
 
                     {/* ALERTS SECTION (New) */}
                     <div style={{ padding: '1rem', background: '#FFF1F2', borderBottom: '1px solid #FECDD3' }}>
