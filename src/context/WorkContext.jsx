@@ -259,6 +259,21 @@ export const WorkProvider = ({ children }) => {
 
             // Update References
             locationRef.current = [smoothLat, smoothLng];
+
+            // ANTI-DRIFT PROTECTION FOR SPEED
+            // If distance is less than 3m, it's likely GPS drift, not real movement
+            if (lastLocationRef.current) {
+                const recentDist = calculateDistance(
+                    lastLocationRef.current[0],
+                    lastLocationRef.current[1],
+                    smoothLat,
+                    smoothLng
+                );
+                if (recentDist < 3) {
+                    calculatedSpeed = 0; // Force speed to 0 for GPS drift
+                }
+            }
+
             speedRef.current = calculatedSpeed;
             setSpeed(calculatedSpeed); // Trigger UI update
 
