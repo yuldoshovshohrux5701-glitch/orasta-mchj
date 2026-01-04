@@ -399,7 +399,10 @@ export const WorkProvider = ({ children }) => {
 
             let shouldEarn = false;
             if (status === 'working') {
-                const isMoving = speedRef.current > 0.5 || (Date.now() - lastMovementTimeRef.current < 5000);
+                // STRICT MOVEMENT CHECK: Must be genuinely moving
+                // 1.5 m/s = ~5.4 km/h (slow walking speed)
+                // Grace period reduced to 2s to prevent idle earning
+                const isMoving = speedRef.current > 1.5 || (Date.now() - lastMovementTimeRef.current < 2000);
                 if (isMoving) shouldEarn = true;
             } else if (status === 'loading') {
                 shouldEarn = true;

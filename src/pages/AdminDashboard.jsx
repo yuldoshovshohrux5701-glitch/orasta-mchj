@@ -475,7 +475,7 @@ export default function AdminDashboard() {
                 </div>
 
                 {activeTab === 'map' ? (
-                    <div style={{ flex: 1, borderRadius: '12px', overflow: 'hidden', border: '1px solid #ddd', position: 'relative' }}>
+                    <div style={{ flex: 1, minHeight: '500px', borderRadius: '12px', overflow: 'hidden', border: '1px solid #ddd', position: 'relative' }}>
                         <LiveMap
                             markers={mapMarkers}
                         // Pass route history of selected driver? For now just markers.
