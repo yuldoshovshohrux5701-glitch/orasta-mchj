@@ -210,8 +210,10 @@ export const WorkProvider = ({ children }) => {
                 // FALLBACK SPEED CALCULATION
                 // If browser doesn't report it (common), calculate from distance
                 if (speed === null || speed === 0) {
-                    if (timeDelta > 0 && dist > 1) { // 1m threshold for noise
+                    if (timeDelta > 0 && dist > 3) { // Increased threshold to 3m to filter GPS drift
                         calculatedSpeed = dist / timeDelta;
+                    } else {
+                        calculatedSpeed = 0; // Force 0 if movement is too small (likely GPS drift)
                     }
                 }
 
@@ -259,21 +261,6 @@ export const WorkProvider = ({ children }) => {
 
             // Update References
             locationRef.current = [smoothLat, smoothLng];
-
-            // ANTI-DRIFT PROTECTION FOR SPEED
-            // If distance is less than 3m, it's likely GPS drift, not real movement
-            if (lastLocationRef.current) {
-                const recentDist = calculateDistance(
-                    lastLocationRef.current[0],
-                    lastLocationRef.current[1],
-                    smoothLat,
-                    smoothLng
-                );
-                if (recentDist < 3) {
-                    calculatedSpeed = 0; // Force speed to 0 for GPS drift
-                }
-            }
-
             speedRef.current = calculatedSpeed;
             setSpeed(calculatedSpeed); // Trigger UI update
 
