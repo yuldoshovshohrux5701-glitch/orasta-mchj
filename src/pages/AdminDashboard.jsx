@@ -58,7 +58,7 @@ export default function AdminDashboard() {
         }));
 
     return (
-        <div className="admin-container fade-in" style={{ paddingBottom: '80px', height: '100vh', display: 'flex', flexDirection: 'column' }}>
+        <div className="admin-container fade-in" style={{ paddingBottom: '80px', minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
 
             {/* Admin Header */}
             <div className="glass-header flex-between" style={{ padding: '1rem' }}>

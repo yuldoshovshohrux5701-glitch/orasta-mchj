@@ -239,8 +239,8 @@ body {
   display: flex;
   flex: 1;
   gap: 1rem;
-  overflow: hidden;
   flex-direction: row;
+  overflow-y: auto;
 }
 
 .admin-sidebar {
@@ -260,14 +260,16 @@ body {
 
   .admin-main-grid {
     flex-direction: column;
-    overflow-y: auto;
+    overflow-y: visible;
     height: auto;
+    flex: none;
   }
 
   .admin-sidebar {
     flex: none;
     width: 100%;
-    max-height: 500px;
+    max-height: none;
+    overflow-y: visible;
   }
 
   .glass-header {
