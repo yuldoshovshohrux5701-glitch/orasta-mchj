@@ -1,3 +1,6 @@
+import { db } from '../firebase';
+import { ref, onValue, set, update, get } from 'firebase/database';
+
 // Initial Mock Data with V3 Schema
 const DEFAULT_SETTINGS = {
     work_days_per_month: 26,
@@ -17,90 +20,126 @@ const DEFAULT_USERS = [
 ];
 
 const DB_KEY = 'orasta_v3_db';
+let isInitializedFromFirebase = false;
 
 export const StorageService = {
-    // Initialize DB if empty
+    // Initialize DB and Firebase Sync
     init: () => {
+        // 1. Initial Local Setup (if first time ever on any device)
         if (!localStorage.getItem(DB_KEY)) {
-            const db = { settings: DEFAULT_SETTINGS, users: DEFAULT_USERS, logs: [] };
-            localStorage.setItem(DB_KEY, JSON.stringify(db));
+            const initialDb = { settings: DEFAULT_SETTINGS, users: DEFAULT_USERS, logs: [] };
+            localStorage.setItem(DB_KEY, JSON.stringify(initialDb));
         }
+
+        // 2. Start Firebase Realtime Listener
+        const dbRef = ref(db, 'app_data');
+        onValue(dbRef, (snapshot) => {
+            const data = snapshot.val();
+            if (data) {
+                console.log('🔄 Syncing from Firebase...');
+                localStorage.setItem(DB_KEY, JSON.stringify(data));
+                isInitializedFromFirebase = true;
+                window.dispatchEvent(new Event('storage'));
+            } else {
+                // If Firebase is empty, initialize it with local data
+                console.log('📤 Initializing Firebase with local data...');
+                const localDb = StorageService.getDB();
+                set(ref(db, 'app_data'), localDb).then(() => {
+                    isInitializedFromFirebase = true;
+                });
+            }
+        }, (error) => {
+            console.error('❌ Firebase Sync Error:', error);
+        });
     },
 
     getDB: () => {
-        return JSON.parse(localStorage.getItem(DB_KEY) || '{}');
+        try {
+            return JSON.parse(localStorage.getItem(DB_KEY) || '{"settings":{}, "users":[], "logs":[]}');
+        } catch (e) {
+            return { settings: DEFAULT_SETTINGS, users: DEFAULT_USERS, logs: [] };
+        }
     },
 
-    saveDB: (db) => {
-        // Validation: Never save empty SMS credentials if we have defaults
-        if (db.settings) {
-            if (!db.settings.sms_email && DEFAULT_SETTINGS.sms_email) db.settings.sms_email = DEFAULT_SETTINGS.sms_email;
-            if (!db.settings.sms_password && DEFAULT_SETTINGS.sms_password) db.settings.sms_password = DEFAULT_SETTINGS.sms_password;
+    saveDB: (dbData) => {
+        // Validation: Never save empty SMS credentials
+        if (dbData.settings) {
+            if (!dbData.settings.sms_email && DEFAULT_SETTINGS.sms_email) dbData.settings.sms_email = DEFAULT_SETTINGS.sms_email;
+            if (!dbData.settings.sms_password && DEFAULT_SETTINGS.sms_password) dbData.settings.sms_password = DEFAULT_SETTINGS.sms_password;
         }
-        localStorage.setItem(DB_KEY, JSON.stringify(db));
-        // Dispatch event for cross-tab sync (Admin monitoring)
+
+        localStorage.setItem(DB_KEY, JSON.stringify(dbData));
+
+        // Push to Firebase ONLY if we've already synced at least once
+        // This prevents overwriting the remote DB with local defaults on first mount
+        if (isInitializedFromFirebase) {
+            set(ref(db, 'app_data'), dbData);
+        }
+
         window.dispatchEvent(new Event('storage'));
     },
 
     updateUser: (userId, updates) => {
-        const db = StorageService.getDB();
-        db.users = db.users.map(u => u.id === userId ? { ...u, ...updates } : u);
-        StorageService.saveDB(db);
-        return db.users.find(u => u.id === userId);
+        const dbState = StorageService.getDB();
+        const userIndex = dbState.users.findIndex(u => u.id === userId);
+        if (userIndex === -1) return null;
+
+        const updatedUser = { ...dbState.users[userIndex], ...updates };
+        dbState.users[userIndex] = updatedUser;
+
+        // Standard local save
+        localStorage.setItem(DB_KEY, JSON.stringify(dbState));
+
+        // Granular Firebase Push (BETTER FOR PERFORMANCE & SYNC)
+        if (isInitializedFromFirebase) {
+            update(ref(db, `app_data/users/${userIndex}`), updates);
+        }
+
+        window.dispatchEvent(new Event('storage'));
+        return updatedUser;
     },
 
     getSettings: () => {
-        const db = StorageService.getDB();
-        const storedSettings = db.settings || {};
-        const settings = { ...DEFAULT_SETTINGS, ...storedSettings };
-
-        // Force override if empty string in storage but has value in code
-        if (!settings.sms_email && DEFAULT_SETTINGS.sms_email) settings.sms_email = DEFAULT_SETTINGS.sms_email;
-        if (!settings.sms_password && DEFAULT_SETTINGS.sms_password) settings.sms_password = DEFAULT_SETTINGS.sms_password;
-
-        return settings;
+        const dbState = StorageService.getDB();
+        const storedSettings = dbState.settings || {};
+        return { ...DEFAULT_SETTINGS, ...storedSettings };
     },
 
     registerUser: ({ name, phone }) => {
-        const db = StorageService.getDB();
-        // Check if phone already exists (mock check)
-        // In real app we check phone unique
-
-        const newId = Date.now(); // Simple ID
+        const dbState = StorageService.getDB();
+        const newId = Date.now();
         const newUser = {
             id: newId,
             name: name,
             role: 'driver',
-            pin: phone.slice(-4), // Use last 4 digits as PIN for now or let them set it? 
-            // User asked for "Sms kod kelib, keyin ro'yxatdan o'tsin". 
-            // For simplicity, we can auto-generate pin or just use phone as ID. 
-            // Let's stick to generating a user with defaults.
+            pin: phone.slice(-4),
             phone: phone,
-            salary_base: 3000000, // Default start salary
+            salary_base: 3000000,
             status: 'idle',
             today_log: { date: new Date().toLocaleDateString(), total_earned: 0, total_seconds: 0 }
         };
 
-        db.users.push(newUser);
-        StorageService.saveDB(db);
+        dbState.users.push(newUser);
+        StorageService.saveDB(dbState);
         return newUser;
     },
 
     updateSettings: (newSettings) => {
-        const db = StorageService.getDB();
-        db.settings = { ...db.settings, ...newSettings };
-        StorageService.saveDB(db);
-        return db.settings;
+        const dbState = StorageService.getDB();
+        dbState.settings = { ...dbState.settings, ...newSettings };
+        StorageService.saveDB(dbState);
+        return dbState.settings;
     },
 
-    // Log a completed session segment (e.g., worked 10 mins)
+    // Log a completed session segment
     logSession: (userId, type, seconds, earned) => {
-        const db = StorageService.getDB();
-        const user = db.users.find(u => u.id === userId);
-        if (!user) return;
+        const dbState = StorageService.getDB();
+        const userIndex = dbState.users.findIndex(u => u.id === userId);
+        if (userIndex === -1) return;
 
-        // Reset log if new day
+        const user = dbState.users[userIndex];
         const today = new Date().toLocaleDateString();
+
         if (user.today_log?.date !== today) {
             user.today_log = { date: today, arrived_at: null, finished_at: null, total_earned: 0, total_seconds: 0 };
         }
@@ -108,7 +147,6 @@ export const StorageService = {
         user.today_log.total_earned += earned;
         user.today_log.total_seconds += seconds;
 
-        // V4: Maintain work_history array for long-term storage
         if (!user.work_history) user.work_history = [];
         let dayHistory = user.work_history.find(h => h.date === today);
         if (!dayHistory) {
@@ -122,153 +160,118 @@ export const StorageService = {
             user.work_history.push(dayHistory);
         }
 
-        // Categorize time
         if (type === 'working') {
-            // Only count as work if earned > 0 (meaning they were actually moving/productive)
             if (earned > 0) {
                 dayHistory.total_work_seconds += seconds;
                 dayHistory.total_earned += earned;
             }
-            else dayHistory.total_break_seconds += seconds; // Idle in 'working' status
+            else dayHistory.total_break_seconds += seconds;
         } else if (type === 'loading') {
             dayHistory.total_loading_seconds += seconds;
             dayHistory.total_earned += earned;
-        } else if (type === 'paused' || type === 'paused_idle' || type === 'arrived') {
+        } else if (['paused', 'paused_idle', 'arrived'].includes(type)) {
             dayHistory.total_break_seconds += seconds;
         }
 
-        // Also save to global history logs
-        db.logs.push({
-            userId, type, seconds, earned, timestamp: Date.now()
-        });
+        dbState.logs.push({ userId, type, seconds, earned, timestamp: Date.now() });
+        // Keep only last 100 logs globally to avoid heavy sync
+        if (dbState.logs.length > 100) dbState.logs.shift();
 
-        // Update user in DB
-        db.users = db.users.map(u => u.id === userId ? user : u);
-        StorageService.saveDB(db);
+        StorageService.saveDB(dbState);
     },
 
-    // Salary Adjustment Functions
     addSalaryAdjustment: (userId, type, amount, reason) => {
-        const db = StorageService.getDB();
-        const userIndex = db.users.findIndex(u => u.id === userId);
+        const dbState = StorageService.getDB();
+        const userIndex = dbState.users.findIndex(u => u.id === userId);
         if (userIndex < 0) return false;
 
         const adjustment = {
             id: Date.now(),
-            type, // 'add' or 'subtract'
+            type,
             amount: Number(amount),
             reason: reason || (type === 'add' ? 'Bonus' : 'Chegirma'),
             date: Date.now(),
             admin_id: JSON.parse(localStorage.getItem('v3_user'))?.id || 99
         };
 
-        if (!db.users[userIndex].salary_adjustments) {
-            db.users[userIndex].salary_adjustments = [];
+        if (!dbState.users[userIndex].salary_adjustments) {
+            dbState.users[userIndex].salary_adjustments = [];
         }
-        db.users[userIndex].salary_adjustments.push(adjustment);
+        dbState.users[userIndex].salary_adjustments.push(adjustment);
 
-        StorageService.saveDB(db);
+        StorageService.saveDB(dbState);
         return adjustment;
     },
 
     getSalaryAdjustments: (userId) => {
-        const db = StorageService.getDB();
-        const user = db.users.find(u => u.id === userId);
+        const dbState = StorageService.getDB();
+        const user = dbState.users.find(u => u.id === userId);
         return user?.salary_adjustments || [];
     },
 
     getTotalAdjustments: (userId) => {
         const adjustments = StorageService.getSalaryAdjustments(userId);
-        let total = 0;
-        adjustments.forEach(a => {
-            if (a.type === 'add') total += a.amount;
-            else total -= a.amount;
-        });
-        return total;
+        return adjustments.reduce((sum, a) => a.type === 'add' ? sum + a.amount : sum - a.amount, 0);
     },
 
-    // Work History Functions
     saveWorkSession: (userId, sessionType, startTime, endTime) => {
-        const db = StorageService.getDB();
-        const userIndex = db.users.findIndex(u => u.id === userId);
+        const dbState = StorageService.getDB();
+        const userIndex = dbState.users.findIndex(u => u.id === userId);
         if (userIndex < 0) return;
 
         const today = new Date().toLocaleDateString();
+        if (!dbState.users[userIndex].work_history) dbState.users[userIndex].work_history = [];
 
-        if (!db.users[userIndex].work_history) {
-            db.users[userIndex].work_history = [];
-        }
-
-        let todayHistory = db.users[userIndex].work_history.find(h => h.date === today);
+        let todayHistory = dbState.users[userIndex].work_history.find(h => h.date === today);
         if (!todayHistory) {
-            todayHistory = {
-                date: today,
-                sessions: [],
-                total_work_seconds: 0,
-                total_break_seconds: 0,
-                total_loading_seconds: 0
-            };
-            db.users[userIndex].work_history.push(todayHistory);
+            todayHistory = { date: today, sessions: [], total_work_seconds: 0, total_break_seconds: 0, total_loading_seconds: 0 };
+            dbState.users[userIndex].work_history.push(todayHistory);
         }
 
         const duration = Math.floor((endTime - startTime) / 1000);
-        todayHistory.sessions.push({
-            type: sessionType,
-            start: startTime,
-            end: endTime,
-            duration
-        });
-
-        // Update totals
         if (sessionType === 'work') todayHistory.total_work_seconds += duration;
         else if (sessionType === 'break') todayHistory.total_break_seconds += duration;
         else if (sessionType === 'loading') todayHistory.total_loading_seconds += duration;
 
-        StorageService.saveDB(db);
+        StorageService.saveDB(dbState);
     },
 
     getWorkHistory: (userId, days = 7) => {
-        const db = StorageService.getDB();
-        const user = db.users.find(u => u.id === userId);
+        const dbState = StorageService.getDB();
+        const user = dbState.users.find(u => u.id === userId);
         if (!user?.work_history) return [];
-
-        // Return last N days
         return user.work_history.slice(-days).reverse();
     },
 
     getMonthlyStats: (userId) => {
-        const db = StorageService.getDB();
-        const user = db.users.find(u => u.id === userId);
+        const dbState = StorageService.getDB();
+        const user = dbState.users.find(u => u.id === userId);
         if (!user) return { totalEarned: 0, totalAdjustments: 0 };
 
         const now = new Date();
         const currentMonth = now.getMonth();
         const currentYear = now.getFullYear();
 
-        // Sum earned from history
         const totalEarned = (user.work_history || []).reduce((sum, h) => {
             const hDate = new Date(h.date);
-            if (hDate.getMonth() === currentMonth && hDate.getFullYear() === currentYear) {
-                return sum + (h.total_earned || 0);
-            }
-            return sum;
+            return (hDate.getMonth() === currentMonth && hDate.getFullYear() === currentYear) ? sum + (h.total_earned || 0) : sum;
         }, 0);
 
-        // Sum adjustments
         const totalAdjustments = (user.salary_adjustments || []).reduce((sum, a) => {
             const aDate = new Date(a.date);
-            if (aDate.getMonth() === currentMonth && aDate.getFullYear() === currentYear) {
-                return sum + (a.type === 'add' ? a.amount : -a.amount);
-            }
-            return sum;
+            return (aDate.getMonth() === currentMonth && aDate.getFullYear() === currentYear) ? sum + (a.type === 'add' ? a.amount : -a.amount) : sum;
         }, 0);
 
         return { totalEarned, totalAdjustments };
     },
 
     clearDB: () => {
-        localStorage.removeItem(DB_KEY);
-        localStorage.removeItem('v3_user');
-        window.location.reload();
+        if (confirm('Barcha ma\'lumotlar (Firebase-dagi ham) o\'chib ketadi. Rozimisiz?')) {
+            set(ref(db, 'app_data'), null).then(() => {
+                localStorage.removeItem(DB_KEY);
+                localStorage.removeItem('v3_user');
+                window.location.reload();
+            });
+        }
     }
 };

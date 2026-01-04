@@ -68,12 +68,7 @@ export default function AdminDashboard() {
                 </div>
                 <div className="flex gap-2" style={{ gap: '0.5rem' }}>
                     <button
-                        onClick={() => {
-                            if (confirm('Barcha ma\'lumotlar o\'chib ketadi. Rozimisiz?')) {
-                                localStorage.clear();
-                                window.location.reload();
-                            }
-                        }}
+                        onClick={() => StorageService.clearDB()}
                         className="text-xs btn-outline"
                         style={{ background: '#DC2626', color: 'white', border: 'none', display: 'flex', alignItems: 'center', gap: '4px' }}
                         title="Bazani tozalash"
