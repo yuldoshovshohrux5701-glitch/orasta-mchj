@@ -210,9 +210,15 @@ export const WorkProvider = ({ children }) => {
                 // FALLBACK SPEED CALCULATION
                 // If browser doesn't report it (common), calculate from distance
                 if (speed === null || speed === 0) {
-                    if (timeDelta > 0 && dist > 1) { // 1m threshold for noise
+                    // Stricter threshold: 2.5m noise gate
+                    if (timeDelta > 0 && dist > 2.5) {
                         calculatedSpeed = dist / timeDelta;
+                    } else {
+                        calculatedSpeed = 0;
                     }
+                } else {
+                    // Even if GPS reports speed, force 0 if displacement is negligible (< 1.5m)
+                    if (dist < 1.5) calculatedSpeed = 0;
                 }
 
                 // Validate movement physics
@@ -226,21 +232,13 @@ export const WorkProvider = ({ children }) => {
                     console.error('🚨 INVALID MOVEMENT!', validation.flags);
                     gpsQualityRef.current.fraudScore += 15;
 
-                    // Flag suspicious movement
-                    StorageService.updateUser(userRef.current.id, {
-                        gps_fraud_flags: (userRef.current.gps_fraud_flags || []).concat({
-                            type: 'INVALID_MOVEMENT',
-                            flags: validation.flags,
-                            time: Date.now()
-                        })
-                    });
-
+                    // Log but don't crash the loop
                     gpsQualityRef.current.rejectedReadings++;
                     return;
                 }
 
-                // Update movement tracking
-                if (dist > 2) {
+                // Update movement tracking ONLY for significant moves
+                if (dist > 2.5) {
                     lastMovementTimeRef.current = Date.now();
                     lastLocationRef.current = [smoothLat, smoothLng];
                 }
@@ -400,9 +398,9 @@ export const WorkProvider = ({ children }) => {
             let shouldEarn = false;
             if (status === 'working') {
                 // STRICT MOVEMENT CHECK: Must be genuinely moving
-                // 1.5 m/s = ~5.4 km/h (slow walking speed)
+                // 1.0 m/s = ~3.6 km/h (walking speed)
                 // Grace period reduced to 2s to prevent idle earning
-                const isMoving = speedRef.current > 1.5 || (Date.now() - lastMovementTimeRef.current < 2000);
+                const isMoving = speedRef.current > 1.0 || (Date.now() - lastMovementTimeRef.current < 2000);
                 if (isMoving) shouldEarn = true;
             } else if (status === 'loading') {
                 shouldEarn = true;
