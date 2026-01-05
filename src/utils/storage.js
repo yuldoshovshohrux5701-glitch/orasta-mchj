@@ -22,6 +22,15 @@ const DEFAULT_USERS = [
 const DB_KEY = 'orasta_v3_db';
 let isInitializedFromFirebase = false;
 
+// Helper for consistent Date format (Fixed YYYY-MM-DD for storage keys)
+const getTodayStr = () => {
+    const d = new Date();
+    const year = d.getFullYear();
+    const month = (d.getMonth() + 1).toString().padStart(2, '0');
+    const day = d.getDate().toString().padStart(2, '0');
+    return `${year}-${month}-${day}`;
+};
+
 export const StorageService = {
     // Initialize DB and Firebase Sync
     init: () => {
@@ -138,7 +147,7 @@ export const StorageService = {
         if (userIndex === -1) return;
 
         const user = dbState.users[userIndex];
-        const today = new Date().toLocaleDateString();
+        const today = getTodayStr();
 
         if (user.today_log?.date !== today) {
             user.today_log = { date: today, arrived_at: null, finished_at: null, total_earned: 0, total_seconds: 0 };
@@ -219,7 +228,7 @@ export const StorageService = {
         const userIndex = dbState.users.findIndex(u => u.id === userId);
         if (userIndex < 0) return;
 
-        const today = new Date().toLocaleDateString();
+        const today = getTodayStr();
         if (!dbState.users[userIndex].work_history) dbState.users[userIndex].work_history = [];
 
         let todayHistory = dbState.users[userIndex].work_history.find(h => h.date === today);
@@ -253,7 +262,7 @@ export const StorageService = {
         const currentYear = now.getFullYear();
 
         const totalEarned = (user.work_history || []).reduce((sum, h) => {
-            const hDate = new Date(h.date);
+            const hDate = new Date(h.date.replace(/-/g, '/')); // Robust parsing for YYYY-MM-DD
             return (hDate.getMonth() === currentMonth && hDate.getFullYear() === currentYear) ? sum + (h.total_earned || 0) : sum;
         }, 0);
 

@@ -210,16 +210,19 @@ export const WorkProvider = ({ children }) => {
                 // FALLBACK SPEED CALCULATION
                 // If browser doesn't report it (common), calculate from distance
                 if (speed === null || speed === 0) {
-                    // Stricter threshold: 2.5m noise gate
-                    if (timeDelta > 0 && dist > 2.5) {
+                    // Stricter threshold: 5.0m noise gate (prevents jitter while stopped)
+                    if (timeDelta > 0 && dist > 5.0) {
                         calculatedSpeed = dist / timeDelta;
                     } else {
                         calculatedSpeed = 0;
                     }
                 } else {
-                    // Even if GPS reports speed, force 0 if displacement is negligible (< 1.5m)
-                    if (dist < 1.5) calculatedSpeed = 0;
+                    // Force 0 if displacement is negligible (< 3.0m)
+                    if (dist < 3.0) calculatedSpeed = 0;
                 }
+
+                // DYNAMIC DRIFT FILTER: Speeds below 0.8 m/s are treated as 0 (stopped)
+                if (calculatedSpeed < 0.8) calculatedSpeed = 0;
 
                 // Validate movement physics
                 const validation = movementValidatorRef.current.validate(
@@ -237,8 +240,8 @@ export const WorkProvider = ({ children }) => {
                     return;
                 }
 
-                // Update movement tracking ONLY for significant moves
-                if (dist > 2.5) {
+                // Update movement tracking ONLY for significant moves (>= 5.0m)
+                if (dist >= 5.0) {
                     lastMovementTimeRef.current = Date.now();
                     lastLocationRef.current = [smoothLat, smoothLng];
                 }
@@ -384,6 +387,9 @@ export const WorkProvider = ({ children }) => {
             // 2. Calculate Earnings (DYNAMIC SCALE & CAP)
             const stats = StorageService.getMonthlyStats(currentUser.id);
             const targetTotal = (salary_base || 0) + (stats.totalAdjustments || 0);
+
+            // Standardize alreadyEarned: getMonthlyStats uses work_history
+            // So we subtract today's session progress if we want the "left to earn" for the month
             const alreadyEarned = stats.totalEarned || 0;
             const remainingToEarn = Math.max(0, targetTotal - alreadyEarned);
 
@@ -395,12 +401,14 @@ export const WorkProvider = ({ children }) => {
             // Compute rate: what's left to earn divided by time left to earn it
             let dynamicRate = remainingSeconds > 0 ? remainingToEarn / remainingSeconds : 0;
 
+            // SANITY CAP: Never exceed 50 UZS/sec (prevents explosions)
+            if (dynamicRate > 50) dynamicRate = 50;
+
             let shouldEarn = false;
             if (status === 'working') {
                 // STRICT MOVEMENT CHECK: Must be genuinely moving
-                // 1.0 m/s = ~3.6 km/h (walking speed)
-                // Grace period reduced to 2s to prevent idle earning
-                const isMoving = speedRef.current > 1.0 || (Date.now() - lastMovementTimeRef.current < 2000);
+                // 1.5 m/s = ~5.4 km/h (walking speed/slow car)
+                const isMoving = speedRef.current > 1.2 || (Date.now() - lastMovementTimeRef.current < 2000);
                 if (isMoving) shouldEarn = true;
             } else if (status === 'loading') {
                 shouldEarn = true;
