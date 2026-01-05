@@ -21,6 +21,7 @@ export const WorkProvider = ({ children }) => {
     const [db, setDb] = useState(StorageService.getDB());
     const [settings, setSettings] = useState(StorageService.getSettings());
     const [speed, setSpeed] = useState(0); // Reactive speed for UI
+    const [gpsError, setGpsError] = useState(null); // GPS status for UI alerts
 
     // Refs for loop
     const speedRef = useRef(0);
@@ -61,7 +62,11 @@ export const WorkProvider = ({ children }) => {
             }
         };
         window.addEventListener('storage', handleStorage);
-        return () => window.removeEventListener('storage', handleStorage);
+        window.addEventListener('db_sync', handleStorage);
+        return () => {
+            window.removeEventListener('storage', handleStorage);
+            window.removeEventListener('db_sync', handleStorage);
+        };
     }, []);
 
     // --- Actions ---
@@ -156,6 +161,9 @@ export const WorkProvider = ({ children }) => {
             gpsQualityRef.current.averageAccuracy =
                 (gpsQualityRef.current.averageAccuracy * (gpsQualityRef.current.totalReadings - 1) + accuracy) /
                 gpsQualityRef.current.totalReadings;
+
+            // Clear any previous GPS error if we get a good reading
+            if (gpsError) setGpsError(null);
 
             // === LAYER 1: MOCK LOCATION DETECTION ===
             const mockCheck = mockDetectorRef.current.detect(pos);
@@ -340,7 +348,14 @@ export const WorkProvider = ({ children }) => {
             });
 
             // Auto-recovery: watchPosition will automatically retry
-            // No manual intervention needed due to watchPosition's built-in retry
+            // Notify user with friendly message
+            if (err.code === 1) {
+                setGpsError("GPS Ruxsati Berilmagan! Iltimos sozlamalarda joylashuvni aniqlashga ruxsat bering.");
+            } else if (err.code === 2) {
+                setGpsError("GPS Signali Yo'qolgan. Ochiqroq joyga chiqing.");
+            } else if (err.code === 3) {
+                setGpsError("GPS Kutish Vaqti Tugadi (Timeout).");
+            }
         };
 
         let watchId = null;
@@ -475,6 +490,7 @@ export const WorkProvider = ({ children }) => {
             login, logout,
             arriveAtWork, startSession, startLoading, pauseWork, endDay,
             speed,
+            gpsError,
             // GPS Quality Metrics (for Admin Dashboard)
             gpsQuality: gpsQualityRef.current,
             // Debug info

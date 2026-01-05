@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useWork } from '../context/WorkContext';
 import {
     MapPin, Play, Pause, Square, Power, Truck,
-    Coffee, Clock, Users, Camera, Activity, DollarSign, FileText
+    Coffee, Clock, Users, Camera, Activity, DollarSign, FileText, AlertTriangle
 } from 'lucide-react';
 
 const formatCurrency = (val) => (val || 0).toLocaleString() + ' UZS';
@@ -19,7 +19,7 @@ export default function DriverDashboard() {
     const {
         user, logout,
         arriveAtWork, startSession, startLoading, pauseWork, endDay,
-        speed
+        speed, gpsError
     } = useWork();
 
     const navigate = useNavigate();
@@ -343,6 +343,27 @@ export default function DriverDashboard() {
                 paddingBottom: '100px', // Extra padding for footer
                 scrollbarWidth: 'none'
             }}>
+                {/* GPS Status Alert Banner */}
+                {gpsError && (
+                    <div style={{
+                        background: '#EF4444',
+                        color: 'white',
+                        padding: '10px 15px',
+                        borderRadius: '12px',
+                        marginBottom: '1rem',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '10px',
+                        fontSize: '0.85rem',
+                        fontWeight: '500',
+                        boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)',
+                        animation: 'pulse 2s infinite'
+                    }}>
+                        <AlertTriangle size={20} />
+                        <span>{gpsError}</span>
+                    </div>
+                )}
+
                 {activeTab === 'work' && renderWorkTab()}
                 {activeTab === 'history' && renderHistoryTab()}
                 {activeTab === 'profile' && renderProfileTab()}

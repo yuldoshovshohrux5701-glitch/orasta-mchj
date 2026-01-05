@@ -1,6 +1,10 @@
 {
     "rewrites": [
         {
+            "source": "/api-eskiz/(.*)",
+            "destination": "https://notify.eskiz.uz/api/$1"
+        },
+        {
             "source": "/(.*)",
             "destination": "/index.html"
         }

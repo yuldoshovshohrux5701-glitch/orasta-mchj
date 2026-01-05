@@ -21,7 +21,15 @@ const DEFAULT_USERS = [
 
 const DB_KEY = 'orasta_v3_db';
 let isInitializedFromFirebase = false;
-let onReadyCallback = null;
+let onReadyListeners = [];
+
+const triggerReady = () => {
+    isInitializedFromFirebase = true;
+    onReadyListeners.forEach(cb => cb());
+    onReadyListeners = [];
+    // Mobile browsers handle custom events better than standard 'storage' for same-page updates
+    window.dispatchEvent(new Event('db_sync'));
+};
 
 // Helper for consistent Date format (Fixed YYYY-MM-DD for storage keys)
 const getTodayStr = () => {
@@ -42,32 +50,35 @@ export const StorageService = {
         }
 
         // 2. Start Firebase Realtime Listener
+        console.log('📡 Starting Firebase Sync...');
         const dbRef = ref(db, 'app_data');
         onValue(dbRef, (snapshot) => {
             const data = snapshot.val();
             if (data) {
                 console.log('🔄 Syncing from Firebase...');
                 localStorage.setItem(DB_KEY, JSON.stringify(data));
-                isInitializedFromFirebase = true;
-                if (onReadyCallback) onReadyCallback();
+                triggerReady();
                 window.dispatchEvent(new Event('storage'));
+                window.dispatchEvent(new Event('db_sync'));
             } else {
                 // If Firebase is empty, initialize it with local data
                 console.log('📤 Initializing Firebase with local data...');
                 const localDb = StorageService.getDB();
                 set(ref(db, 'app_data'), localDb).then(() => {
-                    isInitializedFromFirebase = true;
-                    if (onReadyCallback) onReadyCallback();
+                    triggerReady();
                 });
             }
         }, (error) => {
             console.error('❌ Firebase Sync Error:', error);
+            // Fallback: If Firebase fails, allow the app to work with local data
+            // so the user isn't stuck forever. 
+            triggerReady();
         });
     },
 
     onReady: (callback) => {
         if (isInitializedFromFirebase) callback();
-        else onReadyCallback = callback;
+        else onReadyListeners.push(callback);
     },
 
     isReady: () => isInitializedFromFirebase,
@@ -96,6 +107,7 @@ export const StorageService = {
         }
 
         window.dispatchEvent(new Event('storage'));
+        window.dispatchEvent(new Event('db_sync'));
     },
 
     updateUser: (userId, updates) => {
@@ -115,6 +127,7 @@ export const StorageService = {
         }
 
         window.dispatchEvent(new Event('storage'));
+        window.dispatchEvent(new Event('db_sync'));
         return updatedUser;
     },
 
@@ -148,6 +161,7 @@ export const StorageService = {
         }
 
         window.dispatchEvent(new Event('storage'));
+        window.dispatchEvent(new Event('db_sync'));
         return newUser;
     },
 
@@ -235,6 +249,7 @@ export const StorageService = {
         }
 
         window.dispatchEvent(new Event('storage'));
+        window.dispatchEvent(new Event('db_sync'));
         return adjustment;
     },
 

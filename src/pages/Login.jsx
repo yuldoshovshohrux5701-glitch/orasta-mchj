@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useWork } from '../context/WorkContext';
 import { useNavigate } from 'react-router-dom';
 import { Download } from 'lucide-react';
@@ -20,10 +20,14 @@ export default function Login() {
     const navigate = useNavigate();
 
     // Wait for Firebase Sync
-    useState(() => {
+    useEffect(() => {
+        let isMounted = true;
         import('../utils/storage').then(m => {
-            m.StorageService.onReady(() => setIsDbReady(true));
+            if (isMounted) {
+                m.StorageService.onReady(() => setIsDbReady(true));
+            }
         });
+        return () => { isMounted = false; };
     }, []);
 
     const handleLogin = (e) => {
