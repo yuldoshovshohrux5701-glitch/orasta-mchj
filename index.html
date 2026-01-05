@@ -9,36 +9,47 @@
   <meta name="theme-color" content="#3B82F6" />
   <title>Orasta Avto MCHJ</title>
   <script>
-    // Global Error Logger for Mobile Debugging
+    // 🧹 EMERGENCY CACHE & SW CLEAR
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.getRegistrations().then(function (registrations) {
+        for (let registration of registrations) {
+          registration.unregister().then(function (bool) {
+            if (bool) console.log("SW Unregistered");
+          });
+        }
+      });
+    }
+    if ('caches' in window) {
+      caches.keys().then(function (names) {
+        for (let name of names) caches.delete(name);
+      });
+    }
+
+    // Global Error Logger
     window.onerror = function (msg, url, line, col, error) {
       var stack = error ? (error.stack || '') : '';
-      alert('❌ JAVASCRIPT XATOLIK:\n' + msg + '\nFayl: ' + url + '\nQator: ' + line + '\nStack: ' + stack.substring(0, 150));
+      alert('❌ XATOLIK:\n' + msg + '\nFayl: ' + url + '\nQator: ' + line + '\nStack: ' + stack.substring(0, 100));
       return false;
     };
     window.onunhandledrejection = function (event) {
       alert('⚠️ PROMISE XATOLIK:\n' + event.reason);
     };
-    console.log("🐞 Debugger initialized");
   </script>
 </head>
 
 <body>
   <div id="root">
     <div
-      style="display: flex; justify-content: center; align-items: center; height: 100vh; font-family: sans-serif; color: #666;">
-      Ilova yuklanmoqda...
+      style="display: flex; flex-direction: column; justify-content: center; align-items: center; height: 100vh; font-family: sans-serif; color: #666; text-align: center; padding: 20px;">
+      <div style="font-size: 1.2rem; margin-bottom: 20px;">Ilova yuklanmoqda...</div>
+      <button onclick="window.location.reload(true)"
+        style="padding: 10px 20px; border-radius: 8px; border: 1px solid #ccc; background: #fff;">
+        Yangilash (Force Refresh)
+      </button>
+      <div style="font-size: 0.7rem; margin-top: 20px; opacity: 0.5;">v4.1.2</div>
     </div>
   </div>
   <script type="module" src="/src/main.jsx"></script>
-  <script>
-    if ('serviceWorker' in navigator) {
-      window.addEventListener('load', () => {
-        navigator.serviceWorker.register('/sw.js')
-          .then(reg => console.log('SW registered'))
-          .catch(err => console.log('SW registration failed'));
-      });
-    }
-  </script>
 </body>
 
 </html>
