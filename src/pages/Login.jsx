@@ -158,10 +158,11 @@ export default function Login() {
                     <p>Ushbu ilovadan foydalanish orqali siz <a href="#" onClick={(e) => { e.preventDefault(); import('../utils/storage').then(m => alert(m.StorageService.getSettings().public_contract)); }} style={{ color: '#3B82F6' }}>Shartnoma</a> va GPS kuzatuv shartlariga rozilik bildirasiz.</p>
                     <div style={{ marginTop: '2rem', padding: '1rem', borderTop: '1px solid #eee' }}>
                         <p className="text-light text-xs" style={{ marginBottom: '0.5rem' }}>© 2026 Orasta Avto MCHJ. Barcha huquqlar himoyalangan.</p>
+                        <p className="text-light text-xs" style={{ opacity: 0.5, fontSize: '0.6rem' }}>Version: 4.1.0 (Firebase Sync Active)</p>
                         <button
                             id="install-login-btn"
                             className="text-primary text-xs flex items-center gap-1"
-                            style={{ background: 'none', border: 'none', cursor: 'pointer', margin: '0 auto', display: 'none' }}
+                            style={{ background: 'none', border: 'none', cursor: 'pointer', margin: '0.5rem auto', display: 'none' }}
                         >
                             <Download size={14} /> Ilovani yuklab olish
                         </button>

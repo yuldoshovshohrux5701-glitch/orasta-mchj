@@ -8,10 +8,27 @@
   <link rel="manifest" href="/manifest.json" />
   <meta name="theme-color" content="#3B82F6" />
   <title>Orasta Avto MCHJ</title>
+  <script>
+    // Global Error Logger for Mobile Debugging
+    window.onerror = function (msg, url, line, col, error) {
+      var stack = error ? (error.stack || '') : '';
+      alert('❌ JAVASCRIPT XATOLIK:\n' + msg + '\nFayl: ' + url + '\nQator: ' + line + '\nStack: ' + stack.substring(0, 150));
+      return false;
+    };
+    window.onunhandledrejection = function (event) {
+      alert('⚠️ PROMISE XATOLIK:\n' + event.reason);
+    };
+    console.log("🐞 Debugger initialized");
+  </script>
 </head>
 
 <body>
-  <div id="root"></div>
+  <div id="root">
+    <div
+      style="display: flex; justify-content: center; align-items: center; height: 100vh; font-family: sans-serif; color: #666;">
+      Ilova yuklanmoqda...
+    </div>
+  </div>
   <script type="module" src="/src/main.jsx"></script>
   <script>
     if ('serviceWorker' in navigator) {
