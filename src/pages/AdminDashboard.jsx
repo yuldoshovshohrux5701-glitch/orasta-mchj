@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useWork } from '../context/WorkContext';
 import { StorageService } from '../utils/storage';
-import { MapPin, DollarSign, Clock, Search, Settings, Users, Calendar, Fuel, FileText, RefreshCw, LogOut, Trash2, TrendingUp, TrendingDown, Activity, Wrench, AlertTriangle, CheckCircle } from 'lucide-react';
+import { MapPin, DollarSign, Clock, Search, Settings, Users, Calendar, Fuel, FileText, RefreshCw, LogOut, Trash2, TrendingUp, TrendingDown, Activity, Wrench, AlertTriangle, CheckCircle, Cloud, CloudUpload } from 'lucide-react';
 import LiveMap from '../components/Map/LiveMap';
 
 export default function AdminDashboard() {
@@ -67,6 +67,32 @@ export default function AdminDashboard() {
                     <span className="text-xs text-light">Orasta Avto MCHJ</span>
                 </div>
                 <div className="flex gap-2" style={{ gap: '0.5rem' }}>
+                    <div
+                        style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '5px',
+                            background: StorageService.isCloudConnected() ? '#ECFDF5' : '#F3F4F6',
+                            color: StorageService.isCloudConnected() ? '#059669' : '#6B7280',
+                            padding: '4px 10px',
+                            borderRadius: '20px',
+                            fontSize: '0.65rem',
+                            fontWeight: 'bold',
+                            textTransform: 'uppercase'
+                        }}
+                    >
+                        <Cloud size={14} /> {StorageService.isCloudConnected() ? 'Online' : 'Offline'}
+                    </div>
+
+                    <button
+                        onClick={() => StorageService.forceSyncToCloud()}
+                        className="text-xs btn-outline"
+                        style={{ color: '#3B82F6', border: '1px solid #3B82F6', display: 'flex', alignItems: 'center', gap: '4px' }}
+                        title="Ma'lumotlarni bulutga yuklash"
+                    >
+                        <CloudUpload size={14} /> Bulutga
+                    </button>
+
                     <button
                         onClick={() => StorageService.clearDB()}
                         className="text-xs btn-outline"

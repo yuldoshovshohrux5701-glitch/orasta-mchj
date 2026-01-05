@@ -140,7 +140,7 @@ export const StorageService = {
         // Push to Firebase ONLY if we've already synced at least once
         // This prevents overwriting the remote DB with local defaults on first mount
         if (isInitializedFromFirebase) {
-            set(ref(db, 'app_data'), dbData);
+            set(ref(db, 'app_data'), dbData).catch(e => console.error('🔴 DB Save Error:', e));
         }
 
         window.dispatchEvent(new Event('storage'));
@@ -160,7 +160,7 @@ export const StorageService = {
 
         // Granular Firebase Push (BETTER FOR PERFORMANCE & SYNC)
         if (isInitializedFromFirebase) {
-            update(ref(db, `app_data/users/${userIndex}`), updates);
+            update(ref(db, `app_data/users/${userIndex}`), updates).catch(e => console.error('🔴 User Update Error:', e));
         }
 
         window.dispatchEvent(new Event('storage'));
@@ -194,7 +194,7 @@ export const StorageService = {
         localStorage.setItem(DB_KEY, JSON.stringify(dbState));
 
         if (isInitializedFromFirebase) {
-            set(ref(db, `app_data/users/${newIndex}`), newUser);
+            set(ref(db, `app_data/users/${newIndex}`), newUser).catch(e => console.error('🔴 Reg Error:', e));
         }
 
         window.dispatchEvent(new Event('storage'));
@@ -282,7 +282,7 @@ export const StorageService = {
             // Updated only the specific user's adjustments in Firebase
             update(ref(db, `app_data/users/${userIndex}`), {
                 salary_adjustments: user.salary_adjustments
-            });
+            }).catch(e => console.error('🔴 Salary Adj Error:', e));
         }
 
         window.dispatchEvent(new Event('storage'));
@@ -360,5 +360,20 @@ export const StorageService = {
                 window.location.reload();
             });
         }
+    },
+
+    forceSyncToCloud: () => {
+        const localDb = StorageService.getDB();
+        console.log('🚀 Manually forcing Local -> Cloud sync...');
+        return set(ref(db, 'app_data'), localDb)
+            .then(() => {
+                alert('Muvaffaqiyatli bulutga yuklandi!');
+                return true;
+            })
+            .catch(e => {
+                console.error('🔴 Force sync error:', e);
+                alert('Xatolik: ' + e.message);
+                return false;
+            });
     }
 };
