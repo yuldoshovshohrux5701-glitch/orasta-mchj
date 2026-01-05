@@ -22,6 +22,7 @@ const DEFAULT_USERS = [
 const DB_KEY = 'orasta_v3_db';
 let isInitializedFromFirebase = false;
 let isInitStarted = false;
+let isCloudConnected = false;
 let onReadyListeners = [];
 
 const triggerReady = () => {
@@ -89,6 +90,27 @@ export const StorageService = {
                 triggerReady();
             }
         }, 5000);
+
+        // 4. Track Connection State
+        const connectedRef = ref(db, ".info/connected");
+        onValue(connectedRef, (snap) => {
+            isCloudConnected = snap.val() === true;
+            if (isCloudConnected) {
+                console.log('✅ Firebase: Connected to Cloud');
+            } else {
+                console.warn('⚠️ Firebase: Disconnected / Offline Mode');
+            }
+            window.dispatchEvent(new Event('db_sync'));
+        });
+    },
+
+    isCloudConnected: () => isCloudConnected,
+
+    getSyncStatus: () => {
+        if (!isInitStarted) return 'Initializing...';
+        if (isCloudConnected && isInitializedFromFirebase) return 'Online (Cloud)';
+        if (!isCloudConnected && isInitializedFromFirebase) return 'Offline (Local)';
+        return 'Connecting...';
     },
 
     onReady: (callback) => {

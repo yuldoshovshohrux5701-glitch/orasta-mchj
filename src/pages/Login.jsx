@@ -16,20 +16,27 @@ export default function Login() {
     const [loading, setLoading] = useState(false);
     const [isDbReady, setIsDbReady] = useState(StorageService.isReady());
     const [isSlowConnection, setIsSlowConnection] = useState(false);
+    const [syncStatus, setSyncStatus] = useState(StorageService.getSyncStatus());
 
     const { login } = useWork();
     const navigate = useNavigate();
 
     // Wait for Firebase Sync
     useEffect(() => {
+        const updateStatus = () => {
+            setIsDbReady(StorageService.isReady());
+            setSyncStatus(StorageService.getSyncStatus());
+        };
+
+        window.addEventListener('db_sync', updateStatus);
+
         if (StorageService.isReady()) {
-            setIsDbReady(true);
-            return;
+            updateStatus();
         }
 
         // 1. Listen for Ready
         StorageService.onReady(() => {
-            setIsDbReady(true);
+            updateStatus();
         });
 
         // 2. Slow connection detection
@@ -39,7 +46,10 @@ export default function Login() {
             }
         }, 3500);
 
-        return () => clearTimeout(timer);
+        return () => {
+            window.removeEventListener('db_sync', updateStatus);
+            clearTimeout(timer);
+        };
     }, []);
 
     const handleLogin = (e) => {
@@ -162,6 +172,9 @@ export default function Login() {
                                         <AlertTriangle size={12} /> Internet juda sekin, kutilmoqda...
                                     </p>
                                 )}
+                                <p className="text-center text-[10px] text-light mt-4 uppercase tracking-widest opacity-50">
+                                    Status: {syncStatus}
+                                </p>
                             </form>
                         ) : (
                             <form onSubmit={handleVerifyFilter} className="flex-col" style={{ gap: '1rem' }}>
