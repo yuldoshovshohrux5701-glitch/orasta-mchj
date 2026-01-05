@@ -21,6 +21,7 @@ const DEFAULT_USERS = [
 
 const DB_KEY = 'orasta_v3_db';
 let isInitializedFromFirebase = false;
+let onReadyCallback = null;
 
 // Helper for consistent Date format (Fixed YYYY-MM-DD for storage keys)
 const getTodayStr = () => {
@@ -48,6 +49,7 @@ export const StorageService = {
                 console.log('🔄 Syncing from Firebase...');
                 localStorage.setItem(DB_KEY, JSON.stringify(data));
                 isInitializedFromFirebase = true;
+                if (onReadyCallback) onReadyCallback();
                 window.dispatchEvent(new Event('storage'));
             } else {
                 // If Firebase is empty, initialize it with local data
@@ -55,12 +57,20 @@ export const StorageService = {
                 const localDb = StorageService.getDB();
                 set(ref(db, 'app_data'), localDb).then(() => {
                     isInitializedFromFirebase = true;
+                    if (onReadyCallback) onReadyCallback();
                 });
             }
         }, (error) => {
             console.error('❌ Firebase Sync Error:', error);
         });
     },
+
+    onReady: (callback) => {
+        if (isInitializedFromFirebase) callback();
+        else onReadyCallback = callback;
+    },
+
+    isReady: () => isInitializedFromFirebase,
 
     getDB: () => {
         try {
@@ -125,11 +135,19 @@ export const StorageService = {
             phone: phone,
             salary_base: 3000000,
             status: 'idle',
-            today_log: { date: new Date().toLocaleDateString(), total_earned: 0, total_seconds: 0 }
+            today_log: { date: getTodayStr(), total_earned: 0, total_seconds: 0 }
         };
 
+        const newIndex = dbState.users.length;
         dbState.users.push(newUser);
-        StorageService.saveDB(dbState);
+
+        localStorage.setItem(DB_KEY, JSON.stringify(dbState));
+
+        if (isInitializedFromFirebase) {
+            set(ref(db, `app_data/users/${newIndex}`), newUser);
+        }
+
+        window.dispatchEvent(new Event('storage'));
         return newUser;
     },
 
@@ -203,12 +221,20 @@ export const StorageService = {
             admin_id: JSON.parse(localStorage.getItem('v3_user'))?.id || 99
         };
 
-        if (!dbState.users[userIndex].salary_adjustments) {
-            dbState.users[userIndex].salary_adjustments = [];
-        }
-        dbState.users[userIndex].salary_adjustments.push(adjustment);
+        const user = dbState.users[userIndex];
+        if (!user.salary_adjustments) user.salary_adjustments = [];
+        user.salary_adjustments.push(adjustment);
 
-        StorageService.saveDB(dbState);
+        localStorage.setItem(DB_KEY, JSON.stringify(dbState));
+
+        if (isInitializedFromFirebase) {
+            // Updated only the specific user's adjustments in Firebase
+            update(ref(db, `app_data/users/${userIndex}`), {
+                salary_adjustments: user.salary_adjustments
+            });
+        }
+
+        window.dispatchEvent(new Event('storage'));
         return adjustment;
     },
 

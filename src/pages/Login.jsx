@@ -14,9 +14,17 @@ export default function Login() {
     const [sentCode, setSentCode] = useState(null); // The correct code
     const [step, setStep] = useState(1); // 1: Info, 2: Verification
     const [loading, setLoading] = useState(false);
+    const [isDbReady, setIsDbReady] = useState(false);
 
     const { login } = useWork();
     const navigate = useNavigate();
+
+    // Wait for Firebase Sync
+    useState(() => {
+        import('../utils/storage').then(m => {
+            m.StorageService.onReady(() => setIsDbReady(true));
+        });
+    }, []);
 
     const handleLogin = (e) => {
         e.preventDefault();
@@ -95,10 +103,17 @@ export default function Login() {
                                 className="input"
                                 style={{ textAlign: 'center', fontSize: '1.2rem', marginBottom: '1rem' }}
                             />
-                            <button type="submit" className="btn btn-primary">Kirish</button>
+                            <button type="submit" className="btn btn-primary" disabled={!isDbReady}>
+                                {isDbReady ? 'Kirish' : 'Bog\'lanmoqda...'}
+                            </button>
                         </form>
                         <div style={{ marginTop: '1rem' }}>
-                            <button onClick={() => setMode('register')} className="text-primary text-sm" style={{ background: 'none', border: 'none', cursor: 'pointer' }}>
+                            <button
+                                onClick={() => setMode('register')}
+                                className="text-primary text-sm"
+                                style={{ background: 'none', border: 'none', cursor: 'pointer', opacity: isDbReady ? 1 : 0.5 }}
+                                disabled={!isDbReady}
+                            >
                                 Ro'yxatdan o'tish
                             </button>
                         </div>
@@ -123,8 +138,8 @@ export default function Login() {
                                     onChange={(e) => setRegPhone(e.target.value)}
                                     className="input"
                                 />
-                                <button type="submit" className="btn btn-primary" disabled={loading}>
-                                    {loading ? 'Kutilmoqda...' : 'Kod olish (SMS)'}
+                                <button type="submit" className="btn btn-primary" disabled={loading || !isDbReady}>
+                                    {loading ? 'Kutilmoqda...' : (isDbReady ? 'Kod olish (SMS)' : 'Ma\'lumotlar yuklanmoqda...')}
                                 </button>
                             </form>
                         ) : (
