@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react';
 import { useWork } from '../context/WorkContext';
 import { useNavigate } from 'react-router-dom';
-import { Download } from 'lucide-react';
+import { Download, AlertTriangle } from 'lucide-react';
+import { StorageService } from '../utils/storage';
 
 export default function Login() {
     const [mode, setMode] = useState('login'); // 'login' | 'register'
@@ -12,22 +13,33 @@ export default function Login() {
     const [regPhone, setRegPhone] = useState('+998');
     const [smsCode, setSmsCode] = useState(''); // The code user types
     const [sentCode, setSentCode] = useState(null); // The correct code
-    const [step, setStep] = useState(1); // 1: Info, 2: Verification
     const [loading, setLoading] = useState(false);
-    const [isDbReady, setIsDbReady] = useState(false);
+    const [isDbReady, setIsDbReady] = useState(StorageService.isReady());
+    const [isSlowConnection, setIsSlowConnection] = useState(false);
 
     const { login } = useWork();
     const navigate = useNavigate();
 
     // Wait for Firebase Sync
     useEffect(() => {
-        let isMounted = true;
-        import('../utils/storage').then(m => {
-            if (isMounted) {
-                m.StorageService.onReady(() => setIsDbReady(true));
-            }
+        if (StorageService.isReady()) {
+            setIsDbReady(true);
+            return;
+        }
+
+        // 1. Listen for Ready
+        StorageService.onReady(() => {
+            setIsDbReady(true);
         });
-        return () => { isMounted = false; };
+
+        // 2. Slow connection detection
+        const timer = setTimeout(() => {
+            if (!StorageService.isReady()) {
+                setIsSlowConnection(true);
+            }
+        }, 3500);
+
+        return () => clearTimeout(timer);
     }, []);
 
     const handleLogin = (e) => {
@@ -145,6 +157,11 @@ export default function Login() {
                                 <button type="submit" className="btn btn-primary" disabled={loading || !isDbReady}>
                                     {loading ? 'Kutilmoqda...' : (isDbReady ? 'Kod olish (SMS)' : 'Ma\'lumotlar yuklanmoqda...')}
                                 </button>
+                                {isSlowConnection && !isDbReady && (
+                                    <p className="text-xs text-red-500 mt-2 flex items-center justify-center gap-1">
+                                        <AlertTriangle size={12} /> Internet juda sekin, kutilmoqda...
+                                    </p>
+                                )}
                             </form>
                         ) : (
                             <form onSubmit={handleVerifyFilter} className="flex-col" style={{ gap: '1rem' }}>

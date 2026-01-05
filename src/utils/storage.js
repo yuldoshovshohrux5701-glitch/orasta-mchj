@@ -21,6 +21,7 @@ const DEFAULT_USERS = [
 
 const DB_KEY = 'orasta_v3_db';
 let isInitializedFromFirebase = false;
+let isInitStarted = false;
 let onReadyListeners = [];
 
 const triggerReady = () => {
@@ -43,6 +44,11 @@ const getTodayStr = () => {
 export const StorageService = {
     // Initialize DB and Firebase Sync
     init: () => {
+        if (isInitStarted) return;
+        isInitStarted = true;
+
+        console.log('👷 Init Storage Service...');
+
         // 1. Initial Local Setup (if first time ever on any device)
         if (!localStorage.getItem(DB_KEY)) {
             const initialDb = { settings: DEFAULT_SETTINGS, users: DEFAULT_USERS, logs: [] };
@@ -74,6 +80,15 @@ export const StorageService = {
             // so the user isn't stuck forever. 
             triggerReady();
         });
+
+        // 3. EMERGENCY TIMEOUT (Strong Action)
+        // If after 5s we are still "Connecting", force start with local data
+        setTimeout(() => {
+            if (!isInitializedFromFirebase) {
+                console.warn('⚠️ Sync Timeout (5s) - Moving to Local Mode');
+                triggerReady();
+            }
+        }, 5000);
     },
 
     onReady: (callback) => {
