@@ -151,6 +151,39 @@ export default function AdminDashboard() {
                                         </div>
                                     </div>
 
+                                    {/* Today's Work Summary - Real-time */}
+                                    {d.today_log && d.today_log.total_seconds > 0 && (
+                                        <div style={{
+                                            background: 'linear-gradient(135deg, #F0F9FF 0%, #E0F2FE 100%)',
+                                            padding: '0.75rem',
+                                            borderRadius: '8px',
+                                            marginBottom: '1rem',
+                                            border: '1px solid #BAE6FD'
+                                        }}>
+                                            <div style={{ fontSize: '0.75rem', fontWeight: 'bold', color: '#0369A1', marginBottom: '0.5rem' }}>
+                                                Bugungi Ish Hisoboti
+                                            </div>
+                                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem' }}>
+                                                <div>
+                                                    <div style={{ color: '#666', fontSize: '0.7rem' }}>Sana</div>
+                                                    <div style={{ fontWeight: 'bold', color: '#0369A1' }}>{d.today_log.date}</div>
+                                                </div>
+                                                <div style={{ textAlign: 'center' }}>
+                                                    <div style={{ color: '#666', fontSize: '0.7rem' }}>Ish Vaqti</div>
+                                                    <div style={{ fontWeight: 'bold', color: '#0369A1' }}>{formatTime(d.today_log.total_seconds)}</div>
+                                                </div>
+                                                <div style={{ textAlign: 'center' }}>
+                                                    <div style={{ color: '#666', fontSize: '0.7rem' }}>Yuklar</div>
+                                                    <div style={{ fontWeight: 'bold', color: '#0369A1' }}>{d.today_log.total_loads || 0} ta</div>
+                                                </div>
+                                                <div style={{ textAlign: 'right' }}>
+                                                    <div style={{ color: '#666', fontSize: '0.7rem' }}>Daromad</div>
+                                                    <div style={{ fontWeight: 'bold', color: '#10B981' }}>{formatCurrency(d.today_log.total_earned)}</div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    )}
+
                                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', fontSize: '0.8rem', marginBottom: '1rem' }}>
                                         <div style={{ background: '#F3F4F6', padding: '0.5rem', borderRadius: '4px' }}>
                                             <div style={{ opacity: 0.7 }}>Vaqt</div>
