@@ -1,4 +1,4 @@
-import { useState, useEffect, useReducer } from 'react';
+import { useState, useEffect } from 'react';
 import { useWork } from '../context/WorkContext';
 import { StorageService } from '../utils/storage';
 import { DollarSign, Clock, Search, Settings, Users, FileText, RefreshCw, LogOut, Trash2, TrendingUp, TrendingDown, CheckCircle, UserPlus } from 'lucide-react';
@@ -16,27 +16,21 @@ export default function AdminDashboard() {
     const [activeTab, setActiveTab] = useState('list'); // list | history | settings | legal
     const [editingUser, setEditingUser] = useState(null);
     const [searchTerm, setSearchTerm] = useState('');
-    const [, forceUpdate] = useReducer(x => x + 1, 0);
+    const [db, setDb] = useState(StorageService.getDB());
+    const [settings, setSettings] = useState(StorageService.getSettings());
 
-    // Get fresh data on every render
-    const db = StorageService.getDB();
-    const settings = StorageService.getSettings();
-
-    // Listen to storage changes AND force update every second
+    // Listen to db_sync event AND force update every second
     useEffect(() => {
         const handleUpdate = () => {
-            forceUpdate();
+            setDb(StorageService.getDB());
+            setSettings(StorageService.getSettings());
         };
 
-        // Listen to storage events
-        window.addEventListener('storage', handleUpdate);
         window.addEventListener('db_sync', handleUpdate);
 
-        // Also force update every second for real-time display
         const interval = setInterval(handleUpdate, 1000);
 
         return () => {
-            window.removeEventListener('storage', handleUpdate);
             window.removeEventListener('db_sync', handleUpdate);
             clearInterval(interval);
         };
