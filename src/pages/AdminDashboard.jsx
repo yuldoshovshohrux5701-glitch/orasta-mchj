@@ -11,6 +11,57 @@ const formatTime = (secs) => {
     return `${h}h ${m}m`;
 };
 
+// Calculate live duration for active sessions
+const getLiveDuration = (driver) => {
+    if (!driver) return 0;
+
+    // Get stored seconds from today_log
+    const storedSeconds = driver.today_log?.total_seconds || 0;
+
+    // If driver is working or loading, add live elapsed time
+    if (['working', 'loading'].includes(driver.status) && driver.current_session?.start) {
+        const elapsedMs = Date.now() - driver.current_session.start;
+        const elapsedSeconds = Math.floor(elapsedMs / 1000);
+        return storedSeconds + elapsedSeconds;
+    }
+
+    return storedSeconds;
+};
+
+// Calculate live earnings for active sessions
+const getLiveEarnings = (driver, settings) => {
+    if (!driver) return 0;
+
+    // Get stored earnings
+    const storedEarnings = driver.today_log?.total_earned || 0;
+
+    // If driver is working or loading, calculate additional earnings
+    if (['working', 'loading'].includes(driver.status) && driver.current_session?.start) {
+        const elapsedMs = Date.now() - driver.current_session.start;
+        const elapsedSeconds = Math.floor(elapsedMs / 1000);
+
+        // Calculate dynamic rate (same logic as WorkContext)
+        const stats = StorageService.getMonthlyStats(driver.id);
+        const targetTotal = (driver.salary_base || 0) + (stats.totalAdjustments || 0);
+        const alreadyEarned = stats.totalEarned || 0;
+        const remainingToEarn = Math.max(0, targetTotal - alreadyEarned);
+
+        const now = new Date();
+        const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+        const remainingDays = Math.max(1, daysInMonth - now.getDate() + 1);
+        const remainingSeconds = remainingDays * (settings.daily_hours || 8) * 3600;
+
+        let dynamicRate = remainingSeconds > 0 ? remainingToEarn / remainingSeconds : 0;
+        if (dynamicRate > 50) dynamicRate = 50;
+
+        const additionalEarnings = elapsedSeconds * dynamicRate;
+
+        return storedEarnings + additionalEarnings;
+    }
+
+    return storedEarnings;
+};
+
 export default function AdminDashboard() {
     const { user, logout } = useWork();
     const [activeTab, setActiveTab] = useState('list'); // list | history | settings | legal
@@ -48,7 +99,7 @@ export default function AdminDashboard() {
     );
 
     const totalLoads = drivers.reduce((sum, d) => sum + (d.today_log?.total_loads || 0), 0);
-    const totalEarned = drivers.reduce((sum, d) => sum + (d.today_log?.total_earned || 0), 0);
+    const totalEarned = drivers.reduce((sum, d) => sum + getLiveEarnings(d, settings), 0);
     const activeNow = drivers.filter(u => ['working', 'loading'].includes(u.status)).length;
 
     const getStatusColor = (status) => {
@@ -155,7 +206,7 @@ export default function AdminDashboard() {
                                         </div>
                                         <div style={{ textAlign: 'right' }}>
                                             <div style={{ fontSize: '0.7rem', fontWeight: 'bold', color: getStatusColor(d.status) }}>{d.status.toUpperCase()}</div>
-                                            <div style={{ fontSize: '0.9rem', fontWeight: 'bold' }}>{formatCurrency(d.today_log?.total_earned || 0)}</div>
+                                            <div style={{ fontSize: '0.9rem', fontWeight: 'bold' }}>{formatCurrency(getLiveEarnings(d, settings))}</div>
                                         </div>
                                     </div>
 
@@ -178,7 +229,7 @@ export default function AdminDashboard() {
                                                 </div>
                                                 <div style={{ textAlign: 'center' }}>
                                                     <div style={{ color: '#666', fontSize: '0.7rem' }}>Ish Vaqti</div>
-                                                    <div style={{ fontWeight: 'bold', color: '#0369A1' }}>{formatTime(d.today_log.total_seconds)}</div>
+                                                    <div style={{ fontWeight: 'bold', color: '#0369A1' }}>{formatTime(getLiveDuration(d))}</div>
                                                 </div>
                                                 <div style={{ textAlign: 'center' }}>
                                                     <div style={{ color: '#666', fontSize: '0.7rem' }}>Yuklar</div>
@@ -186,7 +237,7 @@ export default function AdminDashboard() {
                                                 </div>
                                                 <div style={{ textAlign: 'right' }}>
                                                     <div style={{ color: '#666', fontSize: '0.7rem' }}>Daromad</div>
-                                                    <div style={{ fontWeight: 'bold', color: '#10B981' }}>{formatCurrency(d.today_log.total_earned)}</div>
+                                                    <div style={{ fontWeight: 'bold', color: '#10B981' }}>{formatCurrency(getLiveEarnings(d, settings))}</div>
                                                 </div>
                                             </div>
                                         </div>
@@ -195,7 +246,7 @@ export default function AdminDashboard() {
                                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', fontSize: '0.8rem', marginBottom: '1rem' }}>
                                         <div style={{ background: '#F3F4F6', padding: '0.5rem', borderRadius: '4px' }}>
                                             <div style={{ opacity: 0.7 }}>Vaqt</div>
-                                            <div className="font-bold">{formatTime(d.today_log?.total_seconds || 0)}</div>
+                                            <div className="font-bold">{formatTime(getLiveDuration(d))}</div>
                                         </div>
                                         <div style={{ background: '#F3F4F6', padding: '0.5rem', borderRadius: '4px' }}>
                                             <div style={{ opacity: 0.7 }}>Yuklar</div>
