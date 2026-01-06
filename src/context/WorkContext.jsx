@@ -141,7 +141,10 @@ export const WorkProvider = ({ children }) => {
                 earnedThisTick = Math.max(0, targetTotal - alreadyEarned);
             }
 
-            StorageService.logSession(currentUser.id, status, 1, earnedThisTick);
+            // Only log session if actually working or loading
+            if (shouldEarn) {
+                StorageService.logSession(currentUser.id, status, 1, earnedThisTick);
+            }
 
             const freshUser = StorageService.getDB().users.find(u => u.id === currentUser.id);
             setUser(freshUser);
