@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useWork } from '../context/WorkContext';
 import { StorageService } from '../utils/storage';
 import { DollarSign, Clock, Search, Settings, Users, FileText, RefreshCw, LogOut, Trash2, TrendingUp, TrendingDown, CheckCircle, UserPlus } from 'lucide-react';
@@ -16,6 +16,15 @@ export default function AdminDashboard() {
     const [activeTab, setActiveTab] = useState('list'); // list | history | settings | legal
     const [editingUser, setEditingUser] = useState(null);
     const [searchTerm, setSearchTerm] = useState('');
+    const [, setTick] = useState(0); // Force re-render trigger
+
+    // Real-time updates every second
+    useEffect(() => {
+        const interval = setInterval(() => {
+            setTick(t => t + 1);
+        }, 1000);
+        return () => clearInterval(interval);
+    }, []);
 
     if (!user || user.role !== 'admin') {
         setTimeout(() => window.location.href = '/', 100);
