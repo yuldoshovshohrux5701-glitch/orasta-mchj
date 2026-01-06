@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useReducer } from 'react';
 import { useWork } from '../context/WorkContext';
 import { StorageService } from '../utils/storage';
 import { DollarSign, Clock, Search, Settings, Users, FileText, RefreshCw, LogOut, Trash2, TrendingUp, TrendingDown, CheckCircle, UserPlus } from 'lucide-react';
@@ -16,20 +16,30 @@ export default function AdminDashboard() {
     const [activeTab, setActiveTab] = useState('list'); // list | history | settings | legal
     const [editingUser, setEditingUser] = useState(null);
     const [searchTerm, setSearchTerm] = useState('');
-    const [db, setDb] = useState(StorageService.getDB());
-    const [settings, setSettings] = useState(StorageService.getSettings());
-    const [tick, setTick] = useState(0);
+    const [, forceUpdate] = useReducer(x => x + 1, 0);
 
-    // Real-time updates every second - fetch fresh data from storage
+    // Get fresh data on every render
+    const db = StorageService.getDB();
+    const settings = StorageService.getSettings();
+
+    // Listen to storage changes AND force update every second
     useEffect(() => {
-        const interval = setInterval(() => {
-            // Force new object references to trigger re-render
-            const freshDb = StorageService.getDB();
-            setDb({ ...freshDb, users: [...freshDb.users] });
-            setSettings({ ...StorageService.getSettings() });
-            setTick(t => t + 1);
-        }, 1000);
-        return () => clearInterval(interval);
+        const handleUpdate = () => {
+            forceUpdate();
+        };
+
+        // Listen to storage events
+        window.addEventListener('storage', handleUpdate);
+        window.addEventListener('db_sync', handleUpdate);
+
+        // Also force update every second for real-time display
+        const interval = setInterval(handleUpdate, 1000);
+
+        return () => {
+            window.removeEventListener('storage', handleUpdate);
+            window.removeEventListener('db_sync', handleUpdate);
+            clearInterval(interval);
+        };
     }, []);
 
     if (!user || user.role !== 'admin') {
