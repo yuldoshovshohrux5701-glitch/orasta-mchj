@@ -148,7 +148,7 @@ export const WorkProvider = ({ children }) => {
         }, 1000);
 
         return () => clearInterval(interval);
-    }, [user?.role, user?.status]);
+    }, [user?.id, user?.role]);
 
     return (
         <WorkContext.Provider value={{
