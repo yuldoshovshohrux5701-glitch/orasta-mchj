@@ -3,14 +3,14 @@ import { getDatabase } from "firebase/database";
 import { getAuth } from "firebase/auth";
 
 const firebaseConfig = {
-    apiKey: "AIzaSyAL6nvbYJoZjKQ3iKLgE8qKHVu80pqUggQ",
-    authDomain: "orasta-mchj.firebaseapp.com",
-    projectId: "orasta-mchj",
-    databaseURL: "https://orasta-mchj-default-rtdb.firebaseio.com",
-    storageBucket: "orasta-mchj.appspot.com",
-    messagingSenderId: "292182018938",
-    appId: "1:292182018938:web:def05c00997c9acf2a64c3",
-    measurementId: "G-7KYGHZG7G3"
+    apiKey: "AIzaSyCJIWJSux81HJcF9HPsyRHOvgVm334vw3k",
+    authDomain: "orasta-mchj-3c298.firebaseapp.com",
+    projectId: "orasta-mchj-3c298",
+    databaseURL: "https://orasta-mchj-3c298-default-rtdb.firebaseio.com",
+    storageBucket: "orasta-mchj-3c298.firebasestorage.app",
+    messagingSenderId: "420798615870",
+    appId: "1:420798615870:web:10f5a134d42324fd525c6f",
+    measurementId: "G-BG3JZCSLP6"
 };
 
 // Initialize Firebase
