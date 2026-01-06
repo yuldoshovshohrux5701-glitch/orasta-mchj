@@ -18,12 +18,16 @@ export default function AdminDashboard() {
     const [searchTerm, setSearchTerm] = useState('');
     const [db, setDb] = useState(StorageService.getDB());
     const [settings, setSettings] = useState(StorageService.getSettings());
+    const [tick, setTick] = useState(0);
 
     // Real-time updates every second - fetch fresh data from storage
     useEffect(() => {
         const interval = setInterval(() => {
-            setDb(StorageService.getDB());
-            setSettings(StorageService.getSettings());
+            // Force new object references to trigger re-render
+            const freshDb = StorageService.getDB();
+            setDb({ ...freshDb, users: [...freshDb.users] });
+            setSettings({ ...StorageService.getSettings() });
+            setTick(t => t + 1);
         }, 1000);
         return () => clearInterval(interval);
     }, []);
