@@ -12,16 +12,18 @@ const formatTime = (secs) => {
 };
 
 export default function AdminDashboard() {
-    const { user, db, settings, logout } = useWork();
+    const { user, logout } = useWork();
     const [activeTab, setActiveTab] = useState('list'); // list | history | settings | legal
     const [editingUser, setEditingUser] = useState(null);
     const [searchTerm, setSearchTerm] = useState('');
-    const [, setTick] = useState(0); // Force re-render trigger
+    const [db, setDb] = useState(StorageService.getDB());
+    const [settings, setSettings] = useState(StorageService.getSettings());
 
-    // Real-time updates every second
+    // Real-time updates every second - fetch fresh data from storage
     useEffect(() => {
         const interval = setInterval(() => {
-            setTick(t => t + 1);
+            setDb(StorageService.getDB());
+            setSettings(StorageService.getSettings());
         }, 1000);
         return () => clearInterval(interval);
     }, []);
@@ -204,7 +206,9 @@ export default function AdminDashboard() {
                                 {drivers.map(d => (
                                     <div key={d.id} style={{ borderBottom: '1px solid #eee', paddingBottom: '1rem' }}>
                                         <div className="font-bold mb-2">{d.name}</div>
-                                        <div style={{ overflowX: 'auto' }}>
+
+                                        {/* Work History Table */}
+                                        <div style={{ overflowX: 'auto', marginBottom: '1rem' }}>
                                             <table style={{ width: '100%', fontSize: '0.8rem', textAlign: 'left', borderCollapse: 'collapse' }}>
                                                 <thead>
                                                     <tr style={{ background: '#F9FAFB' }}>
@@ -226,6 +230,35 @@ export default function AdminDashboard() {
                                                 </tbody>
                                             </table>
                                         </div>
+
+                                        {/* Salary Adjustments */}
+                                        {d.salary_adjustments && d.salary_adjustments.length > 0 && (
+                                            <div style={{ marginTop: '1rem' }}>
+                                                <div style={{ fontSize: '0.85rem', fontWeight: 'bold', marginBottom: '0.5rem', color: '#666' }}>
+                                                    Bonus/Jarima Tarixi:
+                                                </div>
+                                                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                                                    {d.salary_adjustments.slice(-5).reverse().map((adj, i) => (
+                                                        <div key={i} style={{
+                                                            display: 'flex',
+                                                            justifyContent: 'space-between',
+                                                            padding: '0.5rem',
+                                                            background: adj.type === 'add' ? '#F0FDF4' : '#FEF2F2',
+                                                            borderRadius: '4px',
+                                                            fontSize: '0.75rem'
+                                                        }}>
+                                                            <span>{adj.reason}</span>
+                                                            <span style={{
+                                                                fontWeight: 'bold',
+                                                                color: adj.type === 'add' ? '#10B981' : '#EF4444'
+                                                            }}>
+                                                                {adj.type === 'add' ? '+' : '-'}{formatCurrency(adj.amount)}
+                                                            </span>
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            </div>
+                                        )}
                                     </div>
                                 ))}
                             </div>
