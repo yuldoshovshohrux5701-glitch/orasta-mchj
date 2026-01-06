@@ -6,6 +6,7 @@ import { StorageService } from '../utils/storage';
 
 export default function Login() {
     const [mode, setMode] = useState('login'); // 'login' | 'register'
+    const [step, setStep] = useState(1); // 1 = input phone, 2 = verify code
     const [pin, setPin] = useState('');
 
     // Register State
@@ -204,7 +205,7 @@ export default function Login() {
                 {/* V4 Legal Consent Footer */}
                 <div style={{ marginTop: '2rem', fontSize: '0.7rem', color: '#666', textAlign: 'center', borderTop: '1px solid #eee', paddingTop: '1rem' }}>
                     <p>🔐 <strong>Xavfsizlik & Monitoring</strong></p>
-                    <p>Ushbu ilovadan foydalanish orqali siz <a href="#" onClick={(e) => { e.preventDefault(); import('../utils/storage').then(m => alert(m.StorageService.getSettings().public_contract)); }} style={{ color: '#3B82F6' }}>Shartnoma</a> va GPS kuzatuv shartlariga rozilik bildirasiz.</p>
+                    <p>Ushbu ilovadan foydalanish orqali siz <a href="#" onClick={(e) => { e.preventDefault(); import('../utils/storage').then(m => alert(m.StorageService.getSettings().public_contract)); }} style={{ color: '#3B82F6' }}>Shartnoma</a> shartlariga rozilik bildirasiz.</p>
                     <div style={{ marginTop: '2rem', padding: '1rem', borderTop: '1px solid #eee' }}>
                         <p className="text-light text-xs" style={{ marginBottom: '0.5rem' }}>© 2026 Orasta Avto MCHJ. Barcha huquqlar himoyalangan.</p>
                         <p className="text-light text-xs" style={{ opacity: 0.5, fontSize: '0.6rem' }}>Version: 4.1.0 (Firebase Sync Active)</p>

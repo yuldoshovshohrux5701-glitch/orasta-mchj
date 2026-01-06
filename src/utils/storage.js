@@ -10,7 +10,7 @@ const DEFAULT_SETTINGS = {
     min_salary_base: 1000000,
     max_salary_base: 50000000,
     fuel_price_per_liter: 12000, // UZS per liter
-    public_contract: "1. ORASTA AVTO MCHJ va Haydovchi o'rtasidagi Shartnoma.\n2. Haydovchi GPS kuzatuviga rozilik beradi.\n3. Har bir ish kuni 8 soat deb hisoblanadi.\n4. Yo'l harakati qoidalariga rioya qilish shart.",
+    public_contract: "1. ORASTA AVTO MCHJ va Haydovchi o'rtasidagi Shartnoma.\n2. Har bir ish kuni 8 soat deb hisoblanadi.\n3. Yo'l harakati qoidalariga rioya qilish shart.",
     sms_email: 'yuldoshovshohrux390@gmail.com', // Eskiz.uz email
     sms_password: 'Shohrux5701' // Eskiz.uz password
 };
@@ -185,7 +185,7 @@ export const StorageService = {
             phone: phone,
             salary_base: 3000000,
             status: 'idle',
-            today_log: { date: getTodayStr(), total_earned: 0, total_seconds: 0 }
+            today_log: { date: getTodayStr(), total_earned: 0, total_seconds: 0, total_loads: 0 }
         };
 
         const newIndex = dbState.users.length;
@@ -219,7 +219,7 @@ export const StorageService = {
         const today = getTodayStr();
 
         if (user.today_log?.date !== today) {
-            user.today_log = { date: today, arrived_at: null, finished_at: null, total_earned: 0, total_seconds: 0 };
+            user.today_log = { date: today, arrived_at: null, finished_at: null, total_earned: 0, total_seconds: 0, total_loads: 0 };
         }
 
         user.today_log.total_earned += earned;
@@ -233,7 +233,8 @@ export const StorageService = {
                 total_work_seconds: 0,
                 total_break_seconds: 0,
                 total_loading_seconds: 0,
-                total_earned: 0
+                total_earned: 0,
+                total_loads: 0
             };
             user.work_history.push(dayHistory);
         }
@@ -251,9 +252,30 @@ export const StorageService = {
             dayHistory.total_break_seconds += seconds;
         }
 
-        dbState.logs.push({ userId, type, seconds, earned, timestamp: Date.now() });
-        // Keep only last 100 logs globally to avoid heavy sync
-        if (dbState.logs.length > 100) dbState.logs.shift();
+        StorageService.saveDB(dbState);
+    },
+
+    incrementLoad: (userId) => {
+        const dbState = StorageService.getDB();
+        const userIndex = dbState.users.findIndex(u => u.id === userId);
+        if (userIndex === -1) return;
+
+        const user = dbState.users[userIndex];
+        const today = getTodayStr();
+
+        if (user.today_log?.date !== today) {
+            user.today_log = { date: today, arrived_at: null, finished_at: null, total_earned: 0, total_seconds: 0, total_loads: 0 };
+        }
+
+        user.today_log.total_loads++;
+
+        if (!user.work_history) user.work_history = [];
+        let dayHistory = user.work_history.find(h => h.date === today);
+        if (!dayHistory) {
+            dayHistory = { date: today, total_work_seconds: 0, total_break_seconds: 0, total_loading_seconds: 0, total_earned: 0, total_loads: 0 };
+            user.work_history.push(dayHistory);
+        }
+        dayHistory.total_loads++;
 
         StorageService.saveDB(dbState);
     },
