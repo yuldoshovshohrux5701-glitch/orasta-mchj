@@ -174,32 +174,29 @@ export const StorageService = {
         return { ...DEFAULT_SETTINGS, ...storedSettings };
     },
 
-    registerUser: ({ name, phone }) => {
+    registerUser: ({ name, phone, pin }) => {
         const dbState = StorageService.getDB();
         const newId = Date.now();
         const newUser = {
             id: newId,
             name: name,
             role: 'driver',
-            pin: phone.slice(-4),
+            pin: pin || phone.slice(-4),
             phone: phone,
             salary_base: 3000000,
             status: 'idle',
             today_log: { date: getTodayStr(), total_earned: 0, total_seconds: 0, total_loads: 0 }
         };
 
-        const newIndex = dbState.users.length;
         dbState.users.push(newUser);
-
-        localStorage.setItem(DB_KEY, JSON.stringify(dbState));
-
-        if (isInitializedFromFirebase) {
-            set(ref(db, `app_data/users/${newIndex}`), newUser).catch(e => console.error('🔴 Reg Error:', e));
-        }
-
-        window.dispatchEvent(new Event('storage'));
-        window.dispatchEvent(new Event('db_sync'));
+        StorageService.saveDB(dbState);
         return newUser;
+    },
+
+    deleteUser: (userId) => {
+        const dbState = StorageService.getDB();
+        dbState.users = dbState.users.filter(u => u.id !== userId);
+        StorageService.saveDB(dbState);
     },
 
     updateSettings: (newSettings) => {

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useWork } from '../context/WorkContext';
 import { StorageService } from '../utils/storage';
-import { DollarSign, Clock, Search, Settings, Users, FileText, RefreshCw, LogOut, Trash2, TrendingUp, TrendingDown, CheckCircle } from 'lucide-react';
+import { DollarSign, Clock, Search, Settings, Users, FileText, RefreshCw, LogOut, Trash2, TrendingUp, TrendingDown, CheckCircle, UserPlus } from 'lucide-react';
 
 const formatCurrency = (val) => (val || 0).toLocaleString() + ' UZS';
 const formatTime = (secs) => {
@@ -118,7 +118,7 @@ export default function AdminDashboard() {
                                 const phone = prompt("Telefon:");
                                 const pin = prompt("PIN:");
                                 if (name && phone && pin) {
-                                    StorageService.register(name, phone, pin, 'driver');
+                                    StorageService.registerUser({ name, phone, pin });
                                     window.location.reload();
                                 }
                             }}>
