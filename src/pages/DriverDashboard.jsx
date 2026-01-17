@@ -1,7 +1,9 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useWork } from '../context/WorkContext';
-import { Play, Pause, Square, Power, Truck, Coffee, ClipboardList, Clock, User, FileText, LogOut, Wrench, CheckCircle } from 'lucide-react';
+import { Play, Pause, Square, Power, Truck, Coffee, ClipboardList, Clock, User, FileText, LogOut, Wrench, CheckCircle, Map } from 'lucide-react';
+import { MapContainer, TileLayer, Marker, Popup } from 'react-leaflet';
+import L from 'leaflet';
 import { StorageService } from '../utils/storage';
 
 const formatCurrency = (val) => (val || 0).toLocaleString() + ' UZS';
@@ -22,6 +24,36 @@ export default function DriverDashboard() {
 
     const navigate = useNavigate();
     const [activeTab, setActiveTab] = useState('work');
+
+    // Fix Leaflet Marker Icon
+    useEffect(() => {
+        delete L.Icon.Default.prototype._getIconUrl;
+        L.Icon.Default.mergeOptions({
+            iconRetinaUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-icon-2x.png',
+            iconUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-icon.png',
+            shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-shadow.png',
+        });
+    }, []);
+
+    const navigateToMap = (app) => {
+        if (!user || !user.location) {
+            alert('Sizning joylashuvingiz aniqlanmagan.');
+            return;
+        }
+        const lat = user.location?.lat;
+        const lng = user.location?.lng;
+        // Standard geo URI or app specific links
+        const url = app === 'google'
+            ? `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`
+            : `yandexmaps://maps.yandex.ru/?pt=${lng},${lat}&z=15&l=map`;
+
+        // Fallback for Yandex if not on mobile (web link)
+        if (app === 'yandex' && !/Mobi/i.test(navigator.userAgent)) {
+            window.open(`https://yandex.com/maps/?pt=${lng},${lat}&z=15&l=map`, '_blank');
+        } else {
+            window.open(url, '_blank');
+        }
+    };
 
     if (!user) return (
         <div style={{ height: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -360,6 +392,53 @@ export default function DriverDashboard() {
                     </div>
                 )}
 
+                {activeTab === 'map' && (
+                    <div className="fade-in" style={{ height: 'calc(100vh - 200px)', display: 'flex', flexDirection: 'column' }}>
+                        <div className="card" style={{ flex: 1, padding: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column', position: 'relative' }}>
+                            <div style={{ padding: '0.5rem', background: '#fff', borderBottom: '1px solid #eee', fontSize: '0.8rem', color: '#666', textAlign: 'center' }}>
+                                Sizning joylashuvingiz: {user.location ? `${user.location.lat.toFixed(4)}, ${user.location.lng.toFixed(4)}` : 'Aniqlanmoqda...'}
+                            </div>
+                            {user.location ? (
+                                <MapContainer
+                                    center={[user.location.lat, user.location.lng]}
+                                    zoom={15}
+                                    style={{ flex: 1, width: '100%', zIndex: 0 }}
+                                >
+                                    <TileLayer
+                                        url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+                                        attribution='&copy; OSM'
+                                    />
+                                    <Marker position={[user.location.lat, user.location.lng]}>
+                                        <Popup>Siz shu yerdasiz</Popup>
+                                    </Marker>
+                                </MapContainer>
+                            ) : (
+                                <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#f5f5f5' }}>
+                                    <p>Joylashuv olinmoqda...</p>
+                                </div>
+                            )}
+
+                            <div style={{
+                                position: 'absolute',
+                                bottom: '20px',
+                                left: '50%',
+                                transform: 'translateX(-50%)',
+                                display: 'flex',
+                                gap: '10px',
+                                width: '90%',
+                                zIndex: 1000
+                            }}>
+                                <button className="btn" style={{ flex: 1, background: '#4285F4', color: 'white', fontSize: '0.8rem' }} onClick={() => navigateToMap('google')}>
+                                    Google Maps
+                                </button>
+                                <button className="btn" style={{ flex: 1, background: '#FC3F1D', color: 'white', fontSize: '0.8rem' }} onClick={() => navigateToMap('yandex')}>
+                                    Yandex Maps
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                )}
+
                 {activeTab === 'history' && (
                     <div className="fade-in flex-col gap-4">
                         <h2 className="text-lg font-bold">Ish Tarixi</h2>
@@ -446,6 +525,24 @@ export default function DriverDashboard() {
                 >
                     <Play size={22} />
                     <span style={{ fontSize: '0.75rem', fontWeight: activeTab === 'work' ? '600' : '400' }}>Ish</span>
+                </button>
+                <button
+                    onClick={() => setActiveTab('map')}
+                    style={{
+                        flex: 1,
+                        background: 'none',
+                        border: 'none',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        gap: '4px',
+                        color: activeTab === 'map' ? '#6366f1' : 'var(--text-muted)',
+                        transition: 'all 0.3s ease',
+                        cursor: 'pointer'
+                    }}
+                >
+                    <Map size={22} />
+                    <span style={{ fontSize: '0.75rem', fontWeight: activeTab === 'map' ? '600' : '400' }}>Xarita</span>
                 </button>
                 <button
                     onClick={() => setActiveTab('history')}

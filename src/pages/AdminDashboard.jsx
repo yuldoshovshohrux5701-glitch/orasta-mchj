@@ -1,7 +1,9 @@
 import { useState, useEffect } from 'react';
 import { useWork } from '../context/WorkContext';
 import { StorageService } from '../utils/storage';
-import { DollarSign, Clock, Search, Settings, Users, FileText, RefreshCw, LogOut, Trash2, TrendingUp, TrendingDown, CheckCircle, UserPlus, Wrench } from 'lucide-react';
+import { DollarSign, Clock, Search, Settings, Users, FileText, RefreshCw, LogOut, Trash2, TrendingUp, TrendingDown, CheckCircle, UserPlus, Wrench, Map, MapPin } from 'lucide-react';
+import { MapContainer, TileLayer, Marker, Popup } from 'react-leaflet';
+import L from 'leaflet';
 
 const formatCurrency = (val) => (val || 0).toLocaleString() + ' UZS';
 const formatTime = (secs) => {
@@ -103,6 +105,16 @@ export default function AdminDashboard() {
     const [searchTerm, setSearchTerm] = useState('');
     const [db, setDb] = useState(StorageService.getDB());
     const [settings, setSettings] = useState(StorageService.getSettings());
+
+    // Fix Leaflet Marker Icon
+    useEffect(() => {
+        delete L.Icon.Default.prototype._getIconUrl;
+        L.Icon.Default.mergeOptions({
+            iconRetinaUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-icon-2x.png',
+            iconUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-icon.png',
+            shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-shadow.png',
+        });
+    }, []);
 
     // Listen to db_sync event AND force update every second
     useEffect(() => {
@@ -230,6 +242,7 @@ export default function AdminDashboard() {
             <div style={{ padding: '0 1rem', display: 'flex', gap: '8px', overflowX: 'auto', marginBottom: '1rem' }}>
                 {[
                     { id: 'list', label: 'Ro\'yxat', icon: Users },
+                    { id: 'map', label: 'Xarita', icon: Map },
                     { id: 'history', label: 'Tarix', icon: Clock },
                     { id: 'settings', label: 'Sozlamalar', icon: Settings },
                     { id: 'legal', label: 'Shartnoma', icon: FileText }
@@ -247,6 +260,52 @@ export default function AdminDashboard() {
 
             {/* Content */}
             <div style={{ flex: 1, padding: '0 1rem 2rem' }}>
+
+                {activeTab === 'map' && (
+                    <div className="fade-in">
+                        <div className="card" style={{ padding: 0, height: 'calc(100vh - 300px)', overflow: 'hidden', position: 'relative' }}>
+                            <MapContainer
+                                center={[41.2995, 69.2401]}
+                                zoom={12}
+                                style={{ height: '100%', width: '100%', zIndex: 0 }}
+                            >
+                                <TileLayer
+                                    url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+                                    attribution='&copy; OSM'
+                                />
+                                {drivers.map(d => {
+                                    if (!d.location?.lat) return null;
+                                    // Status color mapping
+                                    const statusColor =
+                                        d.status === 'working' ? 'green' :
+                                            d.status === 'broken' ? 'red' :
+                                                d.status === 'loading' ? 'blue' : 'gray';
+
+                                    return (
+                                        <Marker key={d.id} position={[d.location.lat, d.location.lng]}>
+                                            <Popup>
+                                                <div style={{ minWidth: '150px' }}>
+                                                    <strong>{d.name}</strong><br />
+                                                    <span style={{ color: statusColor, fontWeight: 'bold' }}>{d.status.toUpperCase()}</span><br />
+                                                    {d.phone}<br />
+                                                    <span style={{ fontSize: '0.8em', color: '#666' }}>
+                                                        {new Date(d.location.timestamp).toLocaleTimeString()}
+                                                    </span>
+                                                </div>
+                                            </Popup>
+                                        </Marker>
+                                    );
+                                })}
+                            </MapContainer>
+                            <div style={{ position: 'absolute', top: 10, right: 10, zIndex: 1000, background: 'white', padding: '10px', borderRadius: '5px', boxShadow: '0 0 10px rgba(0,0,0,0.2)' }}>
+                                <div style={{ fontWeight: 'bold', marginBottom: '5px' }}>Afsona</div>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}><div style={{ width: 10, height: 10, background: 'green' }}></div> Ishda</div>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}><div style={{ width: 10, height: 10, background: 'red' }}></div> Buzilgan</div>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}><div style={{ width: 10, height: 10, background: 'blue' }}></div> Yuklanmoqda</div>
+                            </div>
+                        </div>
+                    </div>
+                )}
 
                 {activeTab === 'list' && (
                     <div className="fade-in">

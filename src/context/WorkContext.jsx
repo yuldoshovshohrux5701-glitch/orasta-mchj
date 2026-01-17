@@ -434,6 +434,70 @@ export const WorkProvider = ({ children }) => {
         }
     }, [user?.id]); // Only run when user changes (app reopen/login)
 
+    // --- GEOLOCATION SERVICE (Battery Efficient) ---
+    useEffect(() => {
+        if (!user || user.role !== 'driver') return;
+
+        const shouldTrack = ['working', 'loading', 'broken'].includes(user.status);
+        if (!shouldTrack) return;
+
+        console.log('📍 Starting Location Tracking...');
+
+        let lastUpdate = 0;
+        let lastLat = 0;
+        let lastLng = 0;
+
+        const success = (pos) => {
+            const now = Date.now();
+            const { latitude, longitude, heading, speed } = pos.coords;
+
+            // THROTTLING LOGIC:
+            // 1. Time: At least 20 seconds between updates
+            // 2. Distance: At least 20 meters difference (approx)
+            // Exception: If speed is high (> 30km/h), update more frequently (every 10s)
+
+            const timeDiff = now - lastUpdate;
+            const isHighSpeed = (speed || 0) > 8.3; // > 30 km/h
+            const minTime = isHighSpeed ? 10000 : 20000;
+
+            if (timeDiff < minTime) return;
+
+            // Distance check (simple Euclidean approx is enough for this)
+            const dist = Math.sqrt(Math.pow(latitude - lastLat, 2) + Math.pow(longitude - lastLng, 2));
+            // roughly 0.0002 degrees is ~20 meters
+            if (dist < 0.0002 && timeDiff < 60000) return; // Force update every 1 min even if still
+
+            // Update State & DB
+            console.log(`📍 Location Update: ${latitude.toFixed(5)}, ${longitude.toFixed(5)}`);
+
+            StorageService.updateUser(user.id, {
+                location: {
+                    lat: latitude,
+                    lng: longitude,
+                    heading: heading || 0,
+                    speed: speed || 0,
+                    timestamp: now
+                }
+            });
+
+            lastUpdate = now;
+            lastLat = latitude;
+            lastLng = longitude;
+        };
+
+        const error = (err) => {
+            console.warn('⚠️ Location Error:', err.message);
+        };
+
+        const id = navigator.geolocation.watchPosition(success, error, {
+            enableHighAccuracy: true,
+            timeout: 10000,
+            maximumAge: 0
+        });
+
+        return () => navigator.geolocation.clearWatch(id);
+    }, [user?.id, user?.status]);
+
     return (
         <WorkContext.Provider value={{
             user, db, settings,
