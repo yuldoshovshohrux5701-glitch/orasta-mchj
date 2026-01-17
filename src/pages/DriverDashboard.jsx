@@ -413,8 +413,36 @@ export default function DriverDashboard() {
                                     </Marker>
                                 </MapContainer>
                             ) : (
-                                <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#f5f5f5' }}>
-                                    <p>Joylashuv olinmoqda...</p>
+                                <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', background: '#f5f5f5', padding: '20px', textAlign: 'center' }}>
+                                    <div className="animate-pulse" style={{ marginBottom: '1rem', fontSize: '3rem' }}>📍</div>
+                                    <p style={{ color: '#333', fontWeight: 'bold', marginBottom: '10px' }}>Joylashuv olinmoqda...</p>
+                                    <p style={{ color: '#666', fontSize: '0.9rem', marginBottom: '20px' }}>
+                                        Agar uzoq vaqt ko'rinmasa, GPS yoqilganligini tekshiring yoki "Ishni boshlash" tugmasini bosing.
+                                    </p>
+                                    <button
+                                        onClick={() => {
+                                            navigator.geolocation.getCurrentPosition(
+                                                (pos) => {
+                                                    const { latitude, longitude } = pos.coords;
+                                                    // Manually update local user object to show map immediately
+                                                    // In a real app, this should update context, but for visual feedback:
+                                                    if (user) {
+                                                        const updatedUser = { ...user, location: { lat: latitude, lng: longitude, timestamp: Date.now() } };
+                                                        // We can't easily update context user from here without a setter exposed in context 
+                                                        // that merges deeply, usually syncUser does it.
+                                                        // For now, let's force a reload on success or trust the browser prompt.
+                                                        alert("Joylashuv aniqlandi! Iltimos, sahifani yangilang.");
+                                                        window.location.reload();
+                                                    }
+                                                },
+                                                (err) => alert("Xatolik: " + err.message)
+                                            );
+                                        }}
+                                        className="btn btn-outline"
+                                        style={{ fontSize: '0.9rem', padding: '10px 20px' }}
+                                    >
+                                        Qayta urinish
+                                    </button>
                                 </div>
                             )}
 
