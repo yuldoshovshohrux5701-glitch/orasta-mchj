@@ -12,7 +12,10 @@ const DEFAULT_SETTINGS = {
     fuel_price_per_liter: 12000, // UZS per liter
     public_contract: "1. ORASTA AVTO MCHJ va Haydovchi o'rtasidagi Shartnoma.\n2. Har bir ish kuni 8 soat deb hisoblanadi.\n3. Yo'l harakati qoidalariga rioya qilish shart.",
     sms_email: 'yuldoshovshohrux390@gmail.com', // Eskiz.uz email
-    sms_password: 'Shohrux5701' // Eskiz.uz password
+    sms_password: 'Shohrux5701', // Eskiz.uz password
+    default_work_start: '08:00',
+    default_work_end: '18:00',
+    auto_end_enabled: true
 };
 
 const DEFAULT_USERS = [
@@ -216,11 +219,30 @@ export const StorageService = {
         const today = getTodayStr();
 
         if (user.today_log?.date !== today) {
-            user.today_log = { date: today, arrived_at: null, finished_at: null, total_earned: 0, total_seconds: 0, total_loads: 0 };
+            user.today_log = {
+                date: today,
+                arrived_at: null,
+                finished_at: null,
+                total_earned: 0,
+                total_seconds: 0,
+                total_loads: 0,
+                total_pause_seconds: 0,
+                night_work_seconds: 0,
+                total_broken_seconds: 0,
+                total_broken_earnings: 0,
+                breakdown_events: []
+            };
         }
 
         user.today_log.total_earned += earned;
-        user.today_log.total_seconds += seconds;
+
+        // Only count seconds for day work (when earning money)
+        if (type === 'working' && earned > 0) {
+            user.today_log.total_seconds += seconds;
+        } else if (type === 'broken') {
+            user.today_log.total_broken_seconds = (user.today_log.total_broken_seconds || 0) + seconds;
+            user.today_log.total_broken_earnings = (user.today_log.total_broken_earnings || 0) + earned;
+        }
 
         if (!user.work_history) user.work_history = [];
         let dayHistory = user.work_history.find(h => h.date === today);
@@ -230,8 +252,13 @@ export const StorageService = {
                 total_work_seconds: 0,
                 total_break_seconds: 0,
                 total_loading_seconds: 0,
+                total_broken_seconds: 0,
+                total_broken_earnings: 0,
                 total_earned: 0,
-                total_loads: 0
+                total_loads: 0,
+                total_pause_seconds: 0,
+                night_work_seconds: 0,
+                breakdown_events: []
             };
             user.work_history.push(dayHistory);
         }
@@ -240,10 +267,17 @@ export const StorageService = {
             if (earned > 0) {
                 dayHistory.total_work_seconds += seconds;
                 dayHistory.total_earned += earned;
+            } else {
+                dayHistory.total_break_seconds += seconds;
             }
-            else dayHistory.total_break_seconds += seconds;
         } else if (type === 'loading') {
-            dayHistory.total_loading_seconds += seconds;
+            if (earned > 0) {
+                dayHistory.total_loading_seconds += seconds;
+                dayHistory.total_earned += earned;
+            }
+        } else if (type === 'broken') {
+            dayHistory.total_broken_seconds = (dayHistory.total_broken_seconds || 0) + seconds;
+            dayHistory.total_broken_earnings = (dayHistory.total_broken_earnings || 0) + earned;
             dayHistory.total_earned += earned;
         } else if (['paused', 'paused_idle', 'arrived'].includes(type)) {
             dayHistory.total_break_seconds += seconds;
@@ -298,7 +332,6 @@ export const StorageService = {
         localStorage.setItem(DB_KEY, JSON.stringify(dbState));
 
         if (isInitializedFromFirebase) {
-            // Updated only the specific user's adjustments in Firebase
             update(ref(db, `app_data/users/${userIndex}`), {
                 salary_adjustments: user.salary_adjustments
             }).catch(e => console.error('🔴 Salary Adj Error:', e));
@@ -338,6 +371,7 @@ export const StorageService = {
         if (sessionType === 'work') todayHistory.total_work_seconds += duration;
         else if (sessionType === 'break') todayHistory.total_break_seconds += duration;
         else if (sessionType === 'loading') todayHistory.total_loading_seconds += duration;
+        else if (sessionType === 'broken') todayHistory.total_broken_seconds = (todayHistory.total_broken_seconds || 0) + duration;
 
         StorageService.saveDB(dbState);
     },
@@ -394,5 +428,100 @@ export const StorageService = {
                 alert('Xatolik: ' + e.message);
                 return false;
             });
+    },
+
+    // Toggle overtime permission for a driver
+    toggleOvertimePermission: (userId, allowed) => {
+        const dbState = StorageService.getDB();
+        const user = dbState.users.find(u => u.id === userId);
+        if (user) {
+            user.overtime_allowed = allowed;
+            StorageService.saveDB(dbState);
+        }
+    },
+
+    // Check if current time is within work hours
+    isWithinWorkHours: (user) => {
+        if (!user) return false;
+        if (user.overtime_allowed) return true;
+
+        const now = new Date();
+        const currentHour = now.getHours();
+
+        const settings = StorageService.getSettings();
+        const startHour = parseInt(settings.default_work_start?.split(':')[0] || '8');
+        const endHour = parseInt(settings.default_work_end?.split(':')[0] || '18');
+
+        return currentHour >= startHour && currentHour < endHour;
+    },
+
+    // Check if time is night work (before 8:00 or after 18:00)
+    isNightTime: (hour) => {
+        return hour < 8 || hour >= 18;
+    },
+
+    // Format time with hours, minutes, seconds
+    formatDetailedTime: (seconds) => {
+        const hours = Math.floor(seconds / 3600);
+        const minutes = Math.floor((seconds % 3600) / 60);
+        const secs = seconds % 60;
+
+        if (hours > 0) {
+            return `${hours} soat ${minutes} minut ${secs} sekund`;
+        } else if (minutes > 0) {
+            return `${minutes} minut ${secs} sekund`;
+        } else {
+            return `${secs} sekund`;
+        }
+    },
+
+    // Calculate daily earnings with penalties
+    calculateDailyEarnings: (user, date) => {
+        const now = new Date(date);
+        const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+        const settings = StorageService.getSettings();
+
+        // 1. Daily salary
+        const dailySalary = user.salary_base / daysInMonth;
+        const secondRate = dailySalary / (8 * 3600); // Per second rate
+
+        // 2. Find history for this date
+        const history = user.work_history?.find(h => h.date === date);
+        if (!history) return { dailySalary: 0, workPenalty: 0, breakPenalty: 0, actualDailySalary: 0 };
+
+        // 3. Work time penalty (if worked less than 8 hours)
+        const requiredWorkSeconds = 8 * 3600; // 28,800 seconds
+        const actualWorkSeconds = (history.total_work_seconds || 0) + (history.total_loading_seconds || 0);
+        const workShortfall = Math.max(0, requiredWorkSeconds - actualWorkSeconds);
+        const workPenalty = workShortfall * secondRate;
+
+        // 4. Break time penalty (if break > 1 hour)
+        const allowedBreak = 3600; // 1 hour
+        const actualBreak = history.total_pause_seconds || history.total_break_seconds || 0;
+        const excessBreak = Math.max(0, actualBreak - allowedBreak);
+        const breakPenalty = excessBreak * secondRate;
+
+        // 5. Actual daily salary
+        // Start with base daily salary, subtract penalties
+        let actualDailySalary = Math.max(0, dailySalary - workPenalty - breakPenalty);
+
+        // 6. ADD BROKEN EARNINGS (20% compensation)
+        // We use the sum of breakdown_events as the source of truth to avoid
+        // synchronization issues between live accumulators and admin actions.
+        const breakdownEvents = history.breakdown_events || [];
+        const breakdownPay = breakdownEvents.reduce((sum, e) => sum + (e.earned || 0), 0);
+
+        if (breakdownPay > 0) {
+            actualDailySalary += breakdownPay;
+        }
+
+        return {
+            dailySalary,
+            workPenalty,
+            breakPenalty,
+            actualDailySalary,
+            actualWorkSeconds,
+            actualBreak
+        };
     }
 };

@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useWork } from '../context/WorkContext';
 import { StorageService } from '../utils/storage';
-import { DollarSign, Clock, Search, Settings, Users, FileText, RefreshCw, LogOut, Trash2, TrendingUp, TrendingDown, CheckCircle, UserPlus } from 'lucide-react';
+import { DollarSign, Clock, Search, Settings, Users, FileText, RefreshCw, LogOut, Trash2, TrendingUp, TrendingDown, CheckCircle, UserPlus, Wrench } from 'lucide-react';
 
 const formatCurrency = (val) => (val || 0).toLocaleString() + ' UZS';
 const formatTime = (secs) => {
@@ -20,12 +20,38 @@ const getLiveDuration = (driver) => {
 
     // If driver is working or loading, add live elapsed time
     if (['working', 'loading'].includes(driver.status) && driver.current_session?.start) {
-        const elapsedMs = Date.now() - driver.current_session.start;
+        // Use last_sync if available (for offline session recovery), otherwise use start
+        const referenceTime = driver.current_session.last_sync || driver.current_session.start;
+        const elapsedMs = Date.now() - referenceTime;
         const elapsedSeconds = Math.floor(elapsedMs / 1000);
         return storedSeconds + elapsedSeconds;
     }
 
     return storedSeconds;
+};
+
+// Calculate live night work duration
+const getLiveNightWorkDuration = (driver) => {
+    if (!driver) return 0;
+
+    // Get stored night work seconds
+    const storedNightSeconds = driver.today_log?.night_work_seconds || 0;
+
+    // If driver is working or loading during night hours, add live elapsed time
+    if (['working', 'loading'].includes(driver.status) && driver.current_session?.start) {
+        const currentHour = new Date().getHours();
+        const isNight = StorageService.isNightTime(currentHour);
+
+        if (isNight) {
+            // Use last_sync if available, otherwise use start
+            const referenceTime = driver.current_session.last_sync || driver.current_session.start;
+            const elapsedMs = Date.now() - referenceTime;
+            const elapsedSeconds = Math.floor(elapsedMs / 1000);
+            return storedNightSeconds + elapsedSeconds;
+        }
+    }
+
+    return storedNightSeconds;
 };
 
 // Calculate live earnings for active sessions
@@ -37,24 +63,32 @@ const getLiveEarnings = (driver, settings) => {
 
     // If driver is working or loading, calculate additional earnings
     if (['working', 'loading'].includes(driver.status) && driver.current_session?.start) {
-        const elapsedMs = Date.now() - driver.current_session.start;
+        // Use last_sync if available (for offline session recovery), otherwise use start
+        const referenceTime = driver.current_session.last_sync || driver.current_session.start;
+        const elapsedMs = Date.now() - referenceTime;
         const elapsedSeconds = Math.floor(elapsedMs / 1000);
 
-        // Calculate dynamic rate (same logic as WorkContext)
-        const stats = StorageService.getMonthlyStats(driver.id);
-        const targetTotal = (driver.salary_base || 0) + (stats.totalAdjustments || 0);
-        const alreadyEarned = stats.totalEarned || 0;
-        const remainingToEarn = Math.max(0, targetTotal - alreadyEarned);
+        // Check if it's night time - no payment during night work
+        const currentHour = new Date().getHours();
+        const isNight = StorageService.isNightTime(currentHour);
 
+        // Only calculate earnings during day hours (8:00-18:00)
+        if (isNight) {
+            return storedEarnings; // No additional earnings during night work
+        }
+
+        // NEW SALARY SYSTEM: Daily salary based on worked days
         const now = new Date();
         const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
-        const remainingDays = Math.max(1, daysInMonth - now.getDate() + 1);
-        const remainingSeconds = remainingDays * (settings.daily_hours || 8) * 3600;
+        const dailySalary = driver.salary_base / daysInMonth;
+        const secondRate = dailySalary / (8 * 3600);
 
-        let dynamicRate = remainingSeconds > 0 ? remainingToEarn / remainingSeconds : 0;
-        if (dynamicRate > 50) dynamicRate = 50;
+        const additionalEarnings = elapsedSeconds * secondRate;
 
-        const additionalEarnings = elapsedSeconds * dynamicRate;
+        // Cap at daily salary
+        if (storedEarnings + additionalEarnings > dailySalary) {
+            return dailySalary;
+        }
 
         return storedEarnings + additionalEarnings;
     }
@@ -108,42 +142,87 @@ export default function AdminDashboard() {
             case 'loading': return '#3B82F6';
             case 'paused': return '#F59E0B';
             case 'finished': return '#6366F1';
+            case 'broken': return '#EF4444';
             default: return '#9CA3AF';
         }
     };
 
     return (
-        <div style={{ minHeight: '100vh', background: '#F9FAFB', display: 'flex', flexDirection: 'column' }}>
+        <div className="admin-container">
 
-            {/* Header */}
-            <div style={{ background: '#fff', padding: '1rem', borderBottom: '1px solid #E5E7EB', display: 'flex', justifyContent: 'space-between', alignItems: 'center', position: 'sticky', top: 0, zIndex: 10 }}>
+            {/* Glass Header */}
+            <div className="glass-header" style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                padding: '1.25rem',
+                marginBottom: '1.5rem'
+            }}>
                 <div>
-                    <h1 style={{ fontSize: '1.2rem', fontWeight: 'bold', color: 'var(--primary)' }}>Orasta Avto - Admin</h1>
-                    <div style={{ fontSize: '0.7rem', color: '#666' }}>Boshqaruv Paneli</div>
+                    <h1 style={{
+                        fontSize: '1.5rem',
+                        fontWeight: '800',
+                        background: 'linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%)',
+                        WebkitBackgroundClip: 'text',
+                        WebkitTextFillColor: 'transparent',
+                        marginBottom: '0.25rem'
+                    }}>
+                        Orasta Avto - Admin
+                    </h1>
+                    <div style={{ fontSize: '0.875rem', color: 'var(--text-muted)' }}>Boshqaruv Paneli</div>
                 </div>
-                <div style={{ display: 'flex', gap: '8px' }}>
-                    <button onClick={() => window.location.reload()} className="btn btn-outline" style={{ padding: '8px' }} title="Yangilash">
+                <div style={{ display: 'flex', gap: '0.75rem' }}>
+                    <button onClick={() => window.location.reload()} className="btn btn-outline glow" title="Yangilash">
                         <RefreshCw size={18} />
                     </button>
-                    <button onClick={logout} className="btn btn-outline" style={{ padding: '8px', color: '#EF4444', borderColor: '#EF4444' }}>
+                    <button onClick={logout} className="btn btn-outline" style={{
+                        background: 'rgba(239, 68, 68, 0.1)',
+                        borderColor: 'var(--accent-danger)',
+                        color: 'var(--accent-danger)'
+                    }}>
                         <LogOut size={18} /> Chiqish
                     </button>
                 </div>
             </div>
 
-            {/* Top Stats */}
-            <div style={{ padding: '1rem', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '1rem' }}>
-                <div className="card" style={{ padding: '1rem', border: 'none', background: 'linear-gradient(135deg, #10B981 0%, #059669 100%)', color: 'white' }}>
-                    <div style={{ fontSize: '0.8rem', opacity: 0.9 }}>Faol Haydovchilar</div>
-                    <div style={{ fontSize: '1.5rem', fontWeight: 'bold' }}>{activeNow} / {drivers.length}</div>
+            {/* Top Stats - Glass Cards */}
+            <div style={{
+                padding: '0 1.5rem',
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+                gap: '1.25rem',
+                marginBottom: '1.5rem'
+            }}>
+                <div className="card" style={{
+                    padding: '1.5rem',
+                    background: 'linear-gradient(135deg, rgba(16, 185, 129, 0.2) 0%, rgba(5, 150, 105, 0.1) 100%)',
+                    borderColor: 'rgba(16, 185, 129, 0.3)',
+                    boxShadow: '0 8px 32px rgba(16, 185, 129, 0.2)'
+                }}>
+                    <div style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', marginBottom: '0.5rem' }}>Faol Haydovchilar</div>
+                    <div style={{ fontSize: '2rem', fontWeight: '800', color: 'var(--accent-success)' }}>
+                        {activeNow} <span style={{ fontSize: '1.25rem' }}>/ {drivers.length}</span>
+                    </div>
                 </div>
-                <div className="card" style={{ padding: '1rem', border: 'none', background: 'linear-gradient(135deg, #3B82F6 0%, #1D4ED8 100%)', color: 'white' }}>
-                    <div style={{ fontSize: '0.8rem', opacity: 0.9 }}>Jami Yuklar (Bugun)</div>
-                    <div style={{ fontSize: '1.5rem', fontWeight: 'bold' }}>{totalLoads} ta</div>
+                <div className="card" style={{
+                    padding: '1.5rem',
+                    background: 'linear-gradient(135deg, rgba(59, 130, 246, 0.2) 0%, rgba(29, 78, 216, 0.1) 100%)',
+                    borderColor: 'rgba(59, 130, 246, 0.3)',
+                    boxShadow: '0 8px 32px rgba(59, 130, 246, 0.2)'
+                }}>
+                    <div style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', marginBottom: '0.5rem' }}>Jami Yuklar (Bugun)</div>
+                    <div style={{ fontSize: '2rem', fontWeight: '800', color: '#60a5fa' }}>
+                        {totalLoads} <span style={{ fontSize: '1rem' }}>ta</span>
+                    </div>
                 </div>
-                <div className="card" style={{ padding: '1rem', border: 'none', background: 'linear-gradient(135deg, #F59E0B 0%, #D97706 100%)', color: 'white' }}>
-                    <div style={{ fontSize: '0.8rem', opacity: 0.9 }}>Jami To'lovlar (Bugun)</div>
-                    <div style={{ fontSize: '1.5rem', fontWeight: 'bold' }}>{formatCurrency(totalEarned)}</div>
+                <div className="card" style={{
+                    padding: '1.5rem',
+                    background: 'linear-gradient(135deg, rgba(245, 158, 11, 0.2) 0%, rgba(217, 119, 6, 0.1) 100%)',
+                    borderColor: 'rgba(245, 158, 11, 0.3)',
+                    boxShadow: '0 8px 32px rgba(245, 158, 11, 0.2)'
+                }}>
+                    <div style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', marginBottom: '0.5rem' }}>Jami To'lovlar (Bugun)</div>
+                    <div style={{ fontSize: '1.5rem', fontWeight: '800', color: 'var(--accent-warning)' }}>{formatCurrency(totalEarned)}</div>
                 </div>
             </div>
 
@@ -201,57 +280,180 @@ export default function AdminDashboard() {
                                 <div key={d.id} className="card" style={{ padding: '1rem', borderLeft: `5px solid ${getStatusColor(d.status)}` }}>
                                     <div className="flex-between" style={{ marginBottom: '1rem' }}>
                                         <div>
-                                            <div className="font-bold">{d.name}</div>
-                                            <div style={{ fontSize: '0.8rem', color: '#666' }}>{d.phone}</div>
+                                            <div style={{ fontWeight: '700', fontSize: '1rem', color: 'var(--text-primary)' }}>{d.name}</div>
+                                            <div style={{ fontSize: '0.875rem', color: 'var(--text-secondary)' }}>{d.phone}</div>
                                         </div>
                                         <div style={{ textAlign: 'right' }}>
-                                            <div style={{ fontSize: '0.7rem', fontWeight: 'bold', color: getStatusColor(d.status) }}>{d.status.toUpperCase()}</div>
-                                            <div style={{ fontSize: '0.9rem', fontWeight: 'bold' }}>{formatCurrency(getLiveEarnings(d, settings))}</div>
+                                            <div style={{ fontSize: '0.75rem', fontWeight: 'bold', color: getStatusColor(d.status) }}>
+                                                {d.status === 'broken' ? 'MASHINA BUZUQ' : d.status.toUpperCase()}
+                                            </div>
+                                            <div style={{ fontSize: '1rem', fontWeight: '700', color: 'var(--text-primary)' }}>{formatCurrency(getLiveEarnings(d, settings))}</div>
                                         </div>
                                     </div>
 
-                                    {/* Today's Work Summary - Real-time */}
-                                    {d.today_log && d.today_log.total_seconds > 0 && (
+                                    {/* Today's Work Summary - Dark Glass */}
+                                    {d.today_log && (
                                         <div style={{
-                                            background: 'linear-gradient(135deg, #F0F9FF 0%, #E0F2FE 100%)',
-                                            padding: '0.75rem',
-                                            borderRadius: '8px',
+                                            background: 'linear-gradient(135deg, rgba(59, 130, 246, 0.15) 0%, rgba(29, 78, 216, 0.1) 100%)',
+                                            backdropFilter: 'blur(8px)',
+                                            padding: '1rem',
+                                            borderRadius: '12px',
                                             marginBottom: '1rem',
-                                            border: '1px solid #BAE6FD'
+                                            border: '1px solid rgba(59, 130, 246, 0.3)'
                                         }}>
-                                            <div style={{ fontSize: '0.75rem', fontWeight: 'bold', color: '#0369A1', marginBottom: '0.5rem' }}>
+                                            <div style={{ fontSize: '0.8rem', fontWeight: '700', color: '#60a5fa', marginBottom: '0.75rem' }}>
                                                 Bugungi Ish Hisoboti
                                             </div>
-                                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem' }}>
+                                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.875rem' }}>
                                                 <div>
-                                                    <div style={{ color: '#666', fontSize: '0.7rem' }}>Sana</div>
-                                                    <div style={{ fontWeight: 'bold', color: '#0369A1' }}>{d.today_log.date}</div>
+                                                    <div style={{ color: 'var(--text-muted)', fontSize: '0.75rem' }}>Sana</div>
+                                                    <div style={{ fontWeight: '700', color: '#60a5fa' }}>{d.today_log.date}</div>
                                                 </div>
                                                 <div style={{ textAlign: 'center' }}>
-                                                    <div style={{ color: '#666', fontSize: '0.7rem' }}>Ish Vaqti</div>
-                                                    <div style={{ fontWeight: 'bold', color: '#0369A1' }}>{formatTime(getLiveDuration(d))}</div>
+                                                    <div style={{ color: 'var(--text-muted)', fontSize: '0.75rem' }}>Ish Vaqti</div>
+                                                    <div style={{ fontWeight: '700', color: '#60a5fa' }}>{formatTime(getLiveDuration(d))}</div>
                                                 </div>
                                                 <div style={{ textAlign: 'center' }}>
-                                                    <div style={{ color: '#666', fontSize: '0.7rem' }}>Yuklar</div>
-                                                    <div style={{ fontWeight: 'bold', color: '#0369A1' }}>{d.today_log.total_loads || 0} ta</div>
+                                                    <div style={{ color: 'var(--text-muted)', fontSize: '0.75rem' }}>Yuklar</div>
+                                                    <div style={{ fontWeight: '700', color: '#60a5fa' }}>{d.today_log.total_loads || 0} ta</div>
                                                 </div>
                                                 <div style={{ textAlign: 'right' }}>
-                                                    <div style={{ color: '#666', fontSize: '0.7rem' }}>Daromad</div>
-                                                    <div style={{ fontWeight: 'bold', color: '#10B981' }}>{formatCurrency(getLiveEarnings(d, settings))}</div>
+                                                    <div style={{ color: 'var(--text-muted)', fontSize: '0.75rem' }}>Daromad</div>
+                                                    <div style={{ fontWeight: '700', color: 'var(--accent-success)' }}>{formatCurrency(getLiveEarnings(d, settings))}</div>
                                                 </div>
                                             </div>
                                         </div>
                                     )}
 
-                                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', fontSize: '0.8rem', marginBottom: '1rem' }}>
-                                        <div style={{ background: '#F3F4F6', padding: '0.5rem', borderRadius: '4px' }}>
-                                            <div style={{ opacity: 0.7 }}>Vaqt</div>
-                                            <div className="font-bold">{formatTime(getLiveDuration(d))}</div>
+                                    {/* Breakdown Status - Show if broken or has history */}
+                                    {d.today_log?.total_broken_seconds > 0 && (
+                                        <div style={{
+                                            background: 'linear-gradient(135deg, rgba(239, 68, 68, 0.15) 0%, rgba(185, 28, 28, 0.1) 100%)',
+                                            backdropFilter: 'blur(8px)',
+                                            padding: '0.875rem',
+                                            borderRadius: '8px',
+                                            border: '1px solid rgba(239, 68, 68, 0.3)',
+                                            marginBottom: '1rem',
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            justifyContent: 'space-between'
+                                        }}>
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                                                <Wrench size={18} className="text-red-500" />
+                                                <div>
+                                                    <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>Buzilishlar</div>
+                                                    <div style={{ fontWeight: '700', color: '#F87171' }}>{formatTime(d.today_log.total_broken_seconds)}</div>
+                                                </div>
+                                            </div>
+                                            <div style={{ textAlign: 'right' }}>
+                                                <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>Kompensatsiya</div>
+                                                <div style={{ fontWeight: '700', color: '#F87171' }}>{formatCurrency(d.today_log.total_broken_earnings)}</div>
+                                            </div>
                                         </div>
-                                        <div style={{ background: '#F3F4F6', padding: '0.5rem', borderRadius: '4px' }}>
-                                            <div style={{ opacity: 0.7 }}>Yuklar</div>
-                                            <div className="font-bold">{d.today_log?.total_loads || 0} ta</div>
+                                    )}
+
+
+                                    {/* Day and Night Work Display - Dark Glass */}
+                                    <div style={{
+                                        display: 'grid',
+                                        gridTemplateColumns: '1fr 1fr',
+                                        gap: '0.75rem',
+                                        fontSize: '0.75rem',
+                                        marginBottom: '1rem'
+                                    }}>
+                                        <div style={{
+                                            background: 'linear-gradient(135deg, rgba(245, 158, 11, 0.2) 0%, rgba(217, 119, 6, 0.1) 100%)',
+                                            backdropFilter: 'blur(8px)',
+                                            padding: '0.875rem',
+                                            borderRadius: '8px',
+                                            border: '1px solid rgba(245, 158, 11, 0.3)'
+                                        }}>
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem' }}>
+                                                <span style={{ fontSize: '1.25rem' }}>🌞</span>
+                                                <span style={{ color: 'var(--text-secondary)', fontSize: '0.75rem' }}>Kunduzgi ish</span>
+                                            </div>
+                                            <div style={{ fontWeight: '700', color: 'var(--accent-warning)', fontSize: '1rem' }}>
+                                                {formatTime(getLiveDuration(d))}
+                                            </div>
+                                            <div style={{ marginTop: '0.25rem', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                                                {d.today_log?.total_loads || 0} ta yuk
+                                            </div>
                                         </div>
+
+                                        <div style={{
+                                            background: 'linear-gradient(135deg, rgba(30, 41, 59, 0.4) 0%, rgba(15, 23, 42, 0.2) 100%)',
+                                            backdropFilter: 'blur(8px)',
+                                            padding: '0.875rem',
+                                            borderRadius: '8px',
+                                            border: '1px solid rgba(51, 65, 85, 0.5)'
+                                        }}>
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.5rem' }}>
+                                                <span style={{ fontSize: '1.25rem' }}>🌙</span>
+                                                <span style={{ color: 'var(--text-secondary)', fontSize: '0.75rem' }}>Tungi ish</span>
+                                            </div>
+                                            <div style={{ fontWeight: 'bold', color: '#CBD5E1', fontSize: '0.9rem' }}>
+                                                {getLiveNightWorkDuration(d) > 0
+                                                    ? StorageService.formatDetailedTime(getLiveNightWorkDuration(d))
+                                                    : '0 sekund'
+                                                }
+                                            </div>
+                                            <div style={{ marginTop: '0.25rem', fontSize: '0.7rem', color: '#94A3B8', opacity: 0.8 }}>
+                                                Faqat vaqt
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    {/* Overtime Permission - Dark Glass */}
+                                    <div style={{
+                                        padding: '1rem',
+                                        background: d.overtime_allowed
+                                            ? 'linear-gradient(135deg, rgba(59, 130, 246, 0.2) 0%, rgba(29, 78, 216, 0.1) 100%)'
+                                            : 'linear-gradient(135deg, rgba(100, 116, 139, 0.15) 0%, rgba(71, 85, 105, 0.1) 100%)',
+                                        backdropFilter: 'blur(8px)',
+                                        borderRadius: '12px',
+                                        border: d.overtime_allowed
+                                            ? '1px solid rgba(59, 130, 246, 0.4)'
+                                            : '1px solid var(--glass-border)'
+                                    }}>
+                                        <label style={{
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            gap: '0.75rem',
+                                            fontSize: '0.875rem',
+                                            cursor: 'pointer',
+                                            userSelect: 'none'
+                                        }}>
+                                            <input
+                                                type="checkbox"
+                                                checked={d.overtime_allowed || false}
+                                                onChange={(e) => {
+                                                    StorageService.toggleOvertimePermission(d.id, e.target.checked);
+                                                    setDb(StorageService.getDB());
+                                                }}
+                                                style={{ cursor: 'pointer', width: '18px', height: '18px' }}
+                                            />
+                                            <span style={{ fontWeight: '600', color: 'var(--text-primary)' }}>Overtime ruxsati</span>
+                                            {d.overtime_allowed && (
+                                                <span style={{
+                                                    marginLeft: 'auto',
+                                                    color: 'var(--accent-success)',
+                                                    fontSize: '0.8rem',
+                                                    fontWeight: '700'
+                                                }}>
+                                                    ✓ Faol
+                                                </span>
+                                            )}
+                                        </label>
+                                        {d.overtime_allowed && (
+                                            <div style={{
+                                                marginTop: '0.5rem',
+                                                fontSize: '0.75rem',
+                                                color: '#60a5fa',
+                                                paddingLeft: '2rem'
+                                            }}>
+                                                Istalgan vaqtda ishlashi mumkin
+                                            </div>
+                                        )}
                                     </div>
 
                                     <div style={{ display: 'flex', gap: '8px' }}>
@@ -263,6 +465,72 @@ export default function AdminDashboard() {
                                             }
                                         }}>
                                             Oylikni tahrirlash
+                                        </button>
+                                        <button className="btn btn-outline" style={{ flex: 1, fontSize: '0.7rem', color: d.status === 'broken' ? '#10B981' : '#F59E0B', borderColor: d.status === 'broken' ? '#10B981' : '#F59E0B' }} onClick={() => {
+                                            if (d.status === 'broken') {
+                                                if (confirm("Mashina tuzatildimi? Holatni 'working'ga o'tkazasizmi?")) {
+                                                    // Resolve logic
+                                                    const start = d.current_breakdown_start || Date.now();
+                                                    const end = Date.now();
+                                                    const duration = Math.floor((end - start) / 1000);
+
+                                                    // Dynamic salary calculation
+                                                    const now = new Date();
+                                                    const todayStr = now.toISOString().split('T')[0];
+                                                    const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+                                                    const dailySalary = d.salary_base / daysInMonth;
+                                                    const secondRate = dailySalary / (8 * 3600);
+                                                    const breakdownEarnings = duration * (secondRate * 0.2);
+
+                                                    // Ensure today_log is for TODAY
+                                                    let todayLog = d.today_log || {};
+                                                    if (todayLog.date !== todayStr) {
+                                                        todayLog = {
+                                                            date: todayStr,
+                                                            total_earned: 0,
+                                                            total_seconds: 0,
+                                                            total_loads: 0,
+                                                            total_broken_seconds: 0,
+                                                            total_broken_earnings: 0,
+                                                            breakdown_events: []
+                                                        };
+                                                    }
+
+                                                    const newEvents = [...(todayLog.breakdown_events || []), { start, end, duration, earned: breakdownEarnings }];
+
+                                                    // Sync to work_history (find history for today)
+                                                    let userRef = StorageService.getDB().users.find(u => u.id === d.id);
+                                                    if (!userRef.work_history) userRef.work_history = [];
+                                                    let historyEntry = userRef.work_history.find(h => h.date === todayStr);
+
+                                                    if (!historyEntry) {
+                                                        historyEntry = { date: todayStr, total_work_seconds: 0, breakdown_events: [] };
+                                                        userRef.work_history.push(historyEntry);
+                                                    }
+                                                    if (!historyEntry.breakdown_events) historyEntry.breakdown_events = [];
+                                                    historyEntry.breakdown_events.push({ start, end, duration, earned: breakdownEarnings });
+
+                                                    StorageService.updateUser(d.id, {
+                                                        status: 'working',
+                                                        current_breakdown_start: null,
+                                                        today_log: { ...todayLog, breakdown_events: newEvents },
+                                                        work_history: userRef.work_history,
+                                                        current_session: { start: Date.now(), type: 'work', last_sync: Date.now() }
+                                                    });
+                                                    window.location.reload();
+                                                }
+                                            } else {
+                                                if (confirm("Admin sifatida mashinani BUZUQ deb belgilaysizmi?")) {
+                                                    StorageService.updateUser(d.id, {
+                                                        status: 'broken',
+                                                        current_breakdown_start: Date.now(),
+                                                        current_session: { start: Date.now(), type: 'broken', last_sync: Date.now() }
+                                                    });
+                                                    window.location.reload();
+                                                }
+                                            }
+                                        }}>
+                                            <Wrench size={14} className="mr-1" /> {d.status === 'broken' ? 'Tuzatildi' : 'Buzildi'}
                                         </button>
                                         <button className="btn btn-outline" style={{ flex: 1, fontSize: '0.7rem' }} onClick={() => {
                                             const amount = prompt("Bonus/Jarima summasi (ayirish uchun - ishorasi bilan):");
@@ -293,30 +561,63 @@ export default function AdminDashboard() {
                 {activeTab === 'history' && (
                     <div className="fade-in">
                         <div className="card" style={{ padding: '1.5rem' }}>
-                            <h3 className="font-bold mb-4">Umumiy Ish Tarixi</h3>
-                            <div className="flex-col gap-4">
+                            <h3 style={{ fontWeight: '700', fontSize: '1.25rem', color: 'var(--text-primary)', marginBottom: '1.5rem' }}>Umumiy Ish Tarixi</h3>
+                            <div className="flex-col" style={{ gap: '2rem' }}>
                                 {drivers.map(d => (
-                                    <div key={d.id} style={{ borderBottom: '1px solid #eee', paddingBottom: '1rem' }}>
-                                        <div className="font-bold mb-2">{d.name}</div>
+                                    <div key={d.id} style={{
+                                        borderBottom: '1px solid var(--glass-border)',
+                                        paddingBottom: '1.5rem'
+                                    }}>
+                                        <div style={{
+                                            fontWeight: '700',
+                                            fontSize: '1.1rem',
+                                            color: 'var(--text-primary)',
+                                            marginBottom: '1rem'
+                                        }}>{d.name}</div>
 
-                                        {/* Work History Table */}
+                                        {/* Work History Table - Dark Glass */}
                                         <div style={{ overflowX: 'auto', marginBottom: '1rem' }}>
-                                            <table style={{ width: '100%', fontSize: '0.8rem', textAlign: 'left', borderCollapse: 'collapse' }}>
+                                            <table style={{
+                                                width: '100%',
+                                                fontSize: '0.875rem',
+                                                textAlign: 'left',
+                                                borderCollapse: 'collapse'
+                                            }}>
                                                 <thead>
-                                                    <tr style={{ background: '#F9FAFB' }}>
-                                                        <th style={{ padding: '8px' }}>Sana</th>
-                                                        <th style={{ padding: '8px' }}>Ish Vaqti</th>
-                                                        <th style={{ padding: '8px' }}>Yuklar</th>
-                                                        <th style={{ padding: '8px' }}>Daromad</th>
+                                                    <tr style={{
+                                                        background: 'linear-gradient(135deg, rgba(99, 102, 241, 0.15) 0%, rgba(139, 92, 246, 0.1) 100%)',
+                                                        borderBottom: '2px solid var(--glass-border)'
+                                                    }}>
+                                                        <th style={{ padding: '12px', color: 'var(--text-secondary)', fontWeight: '600' }}>Sana</th>
+                                                        <th style={{ padding: '12px', color: 'var(--text-secondary)', fontWeight: '600' }}>🌞 Kunduzgi</th>
+                                                        <th style={{ padding: '12px', color: 'var(--text-secondary)', fontWeight: '600' }}>Tungi</th>
+                                                        <th style={{ padding: '12px', color: 'var(--text-secondary)', fontWeight: '600' }}>Buzilish</th>
+                                                        <th style={{ padding: '12px', color: 'var(--text-secondary)', fontWeight: '600' }}>Yuklar</th>
+                                                        <th style={{ padding: '12px', color: 'var(--text-secondary)', fontWeight: '600' }}>Daromad</th>
                                                     </tr>
                                                 </thead>
                                                 <tbody>
                                                     {(d.work_history || []).slice(-10).reverse().map((h, i) => (
-                                                        <tr key={i}>
-                                                            <td style={{ padding: '8px' }}>{h.date}</td>
-                                                            <td style={{ padding: '8px' }}>{formatTime(h.total_work_seconds)}</td>
-                                                            <td style={{ padding: '8px' }}>{h.total_loads || 0} ta</td>
-                                                            <td style={{ padding: '8px', fontWeight: 'bold' }}>{formatCurrency(h.total_earned)}</td>
+                                                        <tr key={i} style={{
+                                                            borderBottom: '1px solid rgba(255, 255, 255, 0.05)'
+                                                        }}>
+                                                            <td style={{ padding: '12px', color: 'var(--text-primary)' }}>{h.date}</td>
+                                                            <td style={{ padding: '12px', color: 'var(--accent-warning)' }}>{formatTime(h.total_work_seconds)}</td>
+                                                            <td style={{
+                                                                padding: '12px',
+                                                                color: h.night_work_seconds > 0 ? 'var(--text-secondary)' : 'var(--text-muted)'
+                                                            }}>
+                                                                {h.night_work_seconds > 0 ? StorageService.formatDetailedTime(h.night_work_seconds) : '-'}
+                                                            </td>
+                                                            <td style={{ padding: '12px', color: '#EF4444' }}>
+                                                                {h.total_broken_seconds > 0 ? formatTime(h.total_broken_seconds) : '-'}
+                                                            </td>
+                                                            <td style={{ padding: '12px', color: 'var(--text-primary)' }}>{h.total_loads || 0} ta</td>
+                                                            <td style={{
+                                                                padding: '12px',
+                                                                fontWeight: '700',
+                                                                color: 'var(--accent-success)'
+                                                            }}>{formatCurrency(h.total_earned)}</td>
                                                         </tr>
                                                     ))}
                                                 </tbody>
@@ -437,6 +738,6 @@ export default function AdminDashboard() {
                     </div>
                 )}
             </div>
-        </div>
+        </div >
     );
 }

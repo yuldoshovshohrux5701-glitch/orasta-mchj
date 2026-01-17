@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useWork } from '../context/WorkContext';
-import { Play, Pause, Square, Power, Truck, Coffee, ClipboardList, Clock, User, FileText, LogOut } from 'lucide-react';
+import { Play, Pause, Square, Power, Truck, Coffee, ClipboardList, Clock, User, FileText, LogOut, Wrench, CheckCircle } from 'lucide-react';
+import { StorageService } from '../utils/storage';
 
 const formatCurrency = (val) => (val || 0).toLocaleString() + ' UZS';
 const formatTime = (secs) => {
@@ -15,7 +16,8 @@ const formatTime = (secs) => {
 export default function DriverDashboard() {
     const {
         user, logout,
-        startSession, startLoading, stopLoading, pauseWork, endDay, resumeDay
+        startSession, startLoading, stopLoading, pauseWork, endDay, resumeDay,
+        reportBreakdown, resolveBreakdown
     } = useWork();
 
     const navigate = useNavigate();
@@ -51,60 +53,209 @@ export default function DriverDashboard() {
     };
 
     return (
-        <div style={{ width: '100%', maxWidth: '480px', margin: '0 auto', height: '100vh', background: '#F3F4F6', display: 'flex', flexDirection: 'column', overflow: 'hidden', position: 'relative' }}>
+        <div className="mobile-container">
 
-            {/* Header */}
-            <div style={{ background: '#fff', padding: '1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #E5E7EB' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            {/* Glass Header */}
+            <div className="glass-header" style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                padding: '1.25rem',
+                marginBottom: '1rem'
+            }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                     {user.profile_picture ? (
-                        <img src={user.profile_picture} style={{ width: '40px', height: '40px', borderRadius: '50%', objectFit: 'cover' }} />
+                        <img src={user.profile_picture} style={{
+                            width: '48px',
+                            height: '48px',
+                            borderRadius: '50%',
+                            objectFit: 'cover',
+                            border: '2px solid var(--glass-border)'
+                        }} />
                     ) : (
-                        <div style={{ width: '40px', height: '40px', borderRadius: '50%', background: 'var(--primary)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 'bold' }}>
+                        <div style={{
+                            width: '48px',
+                            height: '48px',
+                            borderRadius: '50%',
+                            background: 'linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%)',
+                            color: '#fff',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            fontWeight: 'bold',
+                            fontSize: '1.25rem',
+                            boxShadow: '0 4px 12px rgba(99, 102, 241, 0.4)'
+                        }}>
                             {user.name.charAt(0)}
                         </div>
                     )}
                     <div>
-                        <div className="font-bold">{user.name}</div>
-                        <div style={{ fontSize: '0.7rem', color: '#10B981', fontWeight: 'bold' }}>{status.toUpperCase()}</div>
+                        <div style={{ fontWeight: '700', fontSize: '1.1rem', color: 'var(--text-primary)' }}>{user.name}</div>
+                        <div className={`status-${status}`} style={{ display: 'inline-block', marginTop: '4px' }}>
+                            {status === 'broken' ? 'MASHINA BUZILGAN' : status.toUpperCase()}
+                        </div>
                     </div>
                 </div>
-                <button onClick={() => { logout(); navigate('/login'); }} style={{ background: '#FEF2F2', border: '1px solid #FEE2E2', color: '#EF4444', padding: '8px', borderRadius: '8px' }}>
+                <button onClick={() => { logout(); navigate('/login'); }} className="btn btn-outline" style={{
+                    background: 'rgba(239, 68, 68, 0.1)',
+                    borderColor: 'var(--accent-danger)',
+                    color: 'var(--accent-danger)',
+                    padding: '10px'
+                }}>
                     <Power size={20} />
                 </button>
             </div>
 
             {/* Main Content */}
-            <div style={{ flex: 1, overflowY: 'auto', padding: '1rem', paddingBottom: '80px' }}>
+            <div style={{ flex: 1, overflowY: 'auto', padding: '0 1.25rem 100px' }}>
 
                 {activeTab === 'work' && (
-                    <div className="fade-in flex-col gap-4">
-                        {/* Summary Card */}
-                        <div className="card" style={{ padding: '1.5rem', background: 'linear-gradient(135deg, #10B981 0%, #059669 100%)', color: 'white', border: 'none' }}>
+                    <div className="fade-in flex-col" style={{ gap: '1.25rem' }}>
+                        {/* Summary Card - Glass */}
+                        <div className="card" style={{
+                            padding: '2rem',
+                            background: 'linear-gradient(135deg, rgba(16, 185, 129, 0.2) 0%, rgba(5, 150, 105, 0.1) 100%)',
+                            borderColor: 'rgba(16, 185, 129, 0.4)',
+                            boxShadow: '0 8px 32px rgba(16, 185, 129, 0.3)'
+                        }}>
                             <div className="flex-between">
                                 <div>
-                                    <div style={{ fontSize: '0.8rem', opacity: 0.9 }}>Daromad</div>
-                                    <div style={{ fontSize: '1.8rem', fontWeight: 'bold' }}>{formatCurrency(earned)}</div>
+                                    <div style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', marginBottom: '0.5rem' }}>Daromad</div>
+                                    <div style={{ fontSize: '2rem', fontWeight: '800', color: 'var(--accent-success)' }}>{formatCurrency(earned)}</div>
                                 </div>
                                 <div style={{ textAlign: 'right' }}>
-                                    <div style={{ fontSize: '0.8rem', opacity: 0.9 }}>Vaqt</div>
-                                    <div style={{ fontSize: '1.4rem', fontWeight: 'bold' }}>{formatTime(seconds)}</div>
+                                    <div style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', marginBottom: '0.5rem' }}>Vaqt</div>
+                                    <div style={{ fontSize: '1.5rem', fontWeight: '700', color: 'var(--text-primary)' }}>{formatTime(seconds)}</div>
                                 </div>
                             </div>
-                            <div style={{ marginTop: '1rem', paddingTop: '0.5rem', borderTop: '1px solid rgba(255,255,255,0.2)', display: 'flex', justifyContent: 'space-between', fontSize: '0.9rem' }}>
+                            <div style={{
+                                marginTop: '1.5rem',
+                                paddingTop: '1rem',
+                                borderTop: '1px solid rgba(16, 185, 129, 0.3)',
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                fontSize: '1rem',
+                                color: 'var(--text-secondary)'
+                            }}>
                                 <span>Yuklar soni:</span>
-                                <span className="font-bold">{loads} ta</span>
+                                <span style={{ fontWeight: '700', color: 'var(--accent-success)' }}>{loads} ta</span>
                             </div>
                         </div>
 
-                        {/* Control Panel */}
-                        {status === 'idle' && (
-                            <div className="card text-center" style={{ padding: '2rem' }}>
-                                <h3 className="mb-4 font-bold">Ishni boshlaysizmi?</h3>
-                                <button onClick={startSession} className="btn btn-primary" style={{ width: '100%', padding: '1.25rem', fontSize: '1.2rem' }}>
-                                    <Play className="mr-2" /> Boshladim
-                                </button>
+                        {/* Breakdown Stats - Show if any breakdown happened today */}
+                        {user.today_log?.total_broken_seconds > 0 && (
+                            <div className="card" style={{
+                                padding: '1.5rem',
+                                background: 'linear-gradient(135deg, rgba(239, 68, 68, 0.15) 0%, rgba(185, 28, 28, 0.1) 100%)',
+                                borderColor: 'rgba(239, 68, 68, 0.4)',
+                                boxShadow: '0 8px 32px rgba(239, 68, 68, 0.2)'
+                            }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '0.5rem' }}>
+                                    <Wrench size={24} className="text-red-500" />
+                                    <div>
+                                        <div style={{ fontSize: '0.875rem', color: 'var(--text-secondary)' }}>Buzilgan vaqt:</div>
+                                        <div style={{ fontSize: '1.25rem', fontWeight: '700', color: 'var(--text-primary)' }}>
+                                            {formatTime(user.today_log.total_broken_seconds)}
+                                        </div>
+                                    </div>
+                                    <div style={{ marginLeft: 'auto', textAlign: 'right' }}>
+                                        <div style={{ fontSize: '0.875rem', color: 'var(--text-secondary)' }}>Kompensatsiya (20%):</div>
+                                        <div style={{ fontSize: '1.25rem', fontWeight: '700', color: '#F87171' }}>
+                                            {formatCurrency(user.today_log.total_broken_earnings)}
+                                        </div>
+                                    </div>
+                                </div>
                             </div>
                         )}
+
+                        {/* Night Work Card - Glass */}
+                        {user.today_log?.night_work_seconds > 0 && (
+                            <div className="card" style={{
+                                padding: '1.5rem',
+                                background: 'linear-gradient(135deg, rgba(30, 41, 59, 0.4) 0%, rgba(15, 23, 42, 0.2) 100%)',
+                                borderColor: 'rgba(51, 65, 85, 0.5)',
+                                boxShadow: '0 8px 32px rgba(0, 0, 0, 0.3)'
+                            }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '1rem' }}>
+                                    <span style={{ fontSize: '2rem' }}>🌙</span>
+                                    <div>
+                                        <div style={{ fontSize: '0.875rem', color: 'var(--text-secondary)' }}>Tungi ish:</div>
+                                        <div style={{ fontSize: '1.5rem', fontWeight: '700', color: 'var(--text-primary)' }}>
+                                            {StorageService.formatDetailedTime(user.today_log.night_work_seconds)}
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Control Panel */}
+                        {status === 'idle' && (() => {
+                            const now = new Date();
+                            const currentHour = now.getHours();
+                            const canStart = user.overtime_allowed || (currentHour >= 8 && currentHour < 18);
+                            const isTooEarly = currentHour < 8;
+                            const isTooLate = currentHour >= 18;
+
+                            return (
+                                <div className="card text-center" style={{ padding: '2rem' }}>
+                                    <h3 className="mb-4 font-bold">Ishni boshlaysizmi?</h3>
+
+                                    {!canStart && isTooEarly && (
+                                        <div style={{
+                                            background: '#FEF3C7',
+                                            color: '#92400E',
+                                            padding: '1rem',
+                                            borderRadius: '8px',
+                                            marginBottom: '1rem',
+                                            fontSize: '0.9rem'
+                                        }}>
+                                            ⏰ Ish vaqti: 8:00 dan boshlanadi
+                                        </div>
+                                    )}
+
+                                    {!canStart && isTooLate && (
+                                        <div style={{
+                                            background: '#FEE2E2',
+                                            color: '#991B1B',
+                                            padding: '1rem',
+                                            borderRadius: '8px',
+                                            marginBottom: '1rem',
+                                            fontSize: '0.9rem'
+                                        }}>
+                                            ⏰ Ish vaqti tugadi (18:00)
+                                        </div>
+                                    )}
+
+                                    {user.overtime_allowed && (
+                                        <div style={{
+                                            background: '#DBEAFE',
+                                            color: '#1E40AF',
+                                            padding: '0.75rem',
+                                            borderRadius: '8px',
+                                            marginBottom: '1rem',
+                                            fontSize: '0.85rem'
+                                        }}>
+                                            ✓ Overtime ruxsati faol
+                                        </div>
+                                    )}
+
+                                    <button
+                                        onClick={startSession}
+                                        disabled={!canStart}
+                                        className="btn btn-primary"
+                                        style={{
+                                            width: '100%',
+                                            padding: '1.25rem',
+                                            fontSize: '1.2rem',
+                                            opacity: canStart ? 1 : 0.5,
+                                            cursor: canStart ? 'pointer' : 'not-allowed'
+                                        }}
+                                    >
+                                        <Play className="mr-2" /> Boshladim
+                                    </button>
+                                </div>
+                            );
+                        })()}
 
                         {(status === 'working' || status === 'loading') && (
                             <div className="flex-col gap-4">
@@ -135,10 +286,46 @@ export default function DriverDashboard() {
                                     <button onClick={pauseWork} className="btn" style={{ padding: '1.25rem', background: '#F59E0B', color: 'white', fontSize: '1.1rem' }}>
                                         <Coffee className="mr-2" /> Abet (Tanaffus)
                                     </button>
+
+                                    {/* MASHINA BUZILDI BUTTON */}
+                                    {status === 'working' && (
+                                        <button
+                                            onClick={() => { if (confirm('Mashina buzilganini tasdiqlaysizmi? Sizga 20% maosh yoziladi.')) reportBreakdown(); }}
+                                            className="btn"
+                                            style={{ padding: '1.25rem', background: 'linear-gradient(135deg, #ef4444 0%, #dc2626 100%)', color: 'white', fontSize: '1.1rem' }}
+                                        >
+                                            <Wrench className="mr-2" /> Mashina Buzildi !
+                                        </button>
+                                    )}
                                 </div>
 
                                 <button onClick={() => { if (confirm('Ish kunini yakunlaysizmi?')) endDay(); }} className="btn btn-outline" style={{ padding: '1rem', marginTop: '1rem', color: '#EF4444', borderColor: '#EF4444' }}>
                                     <Square size={20} className="mr-2" /> Ish Kunini Yakunlash
+                                </button>
+                            </div>
+                        )}
+
+                        {status === 'broken' && (
+                            <div className="card text-center" style={{
+                                padding: '2rem',
+                                background: 'rgba(239, 68, 68, 0.1)',
+                                borderColor: '#EF4444',
+                                boxShadow: '0 0 20px rgba(239, 68, 68, 0.2)'
+                            }}>
+                                <Wrench size={48} className="text-danger mb-3 animate-pulse" />
+                                <h3 className="mb-2 font-bold text-danger" style={{ fontSize: '1.5rem' }}>MASHINA BUZILGAN</h3>
+                                <p style={{ color: 'var(--text-secondary)', marginBottom: '1.5rem' }}>
+                                    Hozirgi vaqtda sizga 20% kompensatsiya hisoblanmoqda.
+                                </p>
+                                <div style={{ fontSize: '1.25rem', fontWeight: 'bold', marginBottom: '1.5rem', color: 'var(--text-primary)' }}>
+                                    {formatTime(Date.now() / 1000 - (user.current_breakdown_start ? user.current_breakdown_start / 1000 : Date.now() / 1000))}
+                                </div>
+                                <button
+                                    onClick={resolveBreakdown}
+                                    className="btn btn-primary"
+                                    style={{ width: '100%', padding: '1.25rem', background: '#10B981', border: 'none' }}
+                                >
+                                    <CheckCircle className="mr-2" /> Mashina Tuzatildi
                                 </button>
                             </div>
                         )}
@@ -182,8 +369,13 @@ export default function DriverDashboard() {
                                     <div>
                                         <div className="font-bold">{h.date}</div>
                                         <div style={{ fontSize: '0.8rem', color: '#666' }}>
-                                            {formatTime(h.total_work_seconds)} ish | {h.total_loads || 0} yuk
+                                            🌞 {formatTime(h.total_work_seconds)} ish | {h.total_loads || 0} yuk
                                         </div>
+                                        {h.night_work_seconds > 0 && (
+                                            <div style={{ fontSize: '0.75rem', color: '#94A3B8', marginTop: '0.25rem' }}>
+                                                🌙 {StorageService.formatDetailedTime(h.night_work_seconds)} tungi
+                                            </div>
+                                        )}
                                     </div>
                                     <div className="text-primary font-bold">
                                         {formatCurrency(h.total_earned)}
@@ -223,16 +415,73 @@ export default function DriverDashboard() {
                 )}
             </div>
 
-            {/* Bottom Nav */}
-            <div style={{ position: 'absolute', bottom: 0, left: 0, right: 0, background: '#fff', display: 'flex', borderTop: '1px solid #E5E7EB', padding: '10px 0' }}>
-                <button onClick={() => setActiveTab('work')} style={{ flex: 1, background: 'none', border: 'none', display: 'flex', flexDirection: 'column', alignItems: 'center', color: activeTab === 'work' ? 'var(--primary)' : '#999' }}>
-                    <Play size={20} /> <span style={{ fontSize: '0.7rem' }}>Ish</span>
+            {/* Bottom Nav - Glass */}
+            <div style={{
+                position: 'absolute',
+                bottom: 0,
+                left: 0,
+                right: 0,
+                background: 'var(--glass-bg)',
+                backdropFilter: 'blur(16px)',
+                WebkitBackdropFilter: 'blur(16px)',
+                borderTop: '1px solid var(--glass-border)',
+                display: 'flex',
+                padding: '12px 0',
+                boxShadow: '0 -4px 16px rgba(0, 0, 0, 0.3)'
+            }}>
+                <button
+                    onClick={() => setActiveTab('work')}
+                    style={{
+                        flex: 1,
+                        background: 'none',
+                        border: 'none',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        gap: '4px',
+                        color: activeTab === 'work' ? 'var(--accent-success)' : 'var(--text-muted)',
+                        transition: 'all 0.3s ease',
+                        cursor: 'pointer'
+                    }}
+                >
+                    <Play size={22} />
+                    <span style={{ fontSize: '0.75rem', fontWeight: activeTab === 'work' ? '600' : '400' }}>Ish</span>
                 </button>
-                <button onClick={() => setActiveTab('history')} style={{ flex: 1, background: 'none', border: 'none', display: 'flex', flexDirection: 'column', alignItems: 'center', color: activeTab === 'history' ? 'var(--primary)' : '#999' }}>
-                    <Clock size={20} /> <span style={{ fontSize: '0.7rem' }}>Tarix</span>
+                <button
+                    onClick={() => setActiveTab('history')}
+                    style={{
+                        flex: 1,
+                        background: 'none',
+                        border: 'none',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        gap: '4px',
+                        color: activeTab === 'history' ? 'var(--accent-primary)' : 'var(--text-muted)',
+                        transition: 'all 0.3s ease',
+                        cursor: 'pointer'
+                    }}
+                >
+                    <Clock size={22} />
+                    <span style={{ fontSize: '0.75rem', fontWeight: activeTab === 'history' ? '600' : '400' }}>Tarix</span>
                 </button>
-                <button onClick={() => setActiveTab('profile')} style={{ flex: 1, background: 'none', border: 'none', display: 'flex', flexDirection: 'column', alignItems: 'center', color: activeTab === 'profile' ? 'var(--primary)' : '#999' }}>
-                    <User size={20} /> <span style={{ fontSize: '0.7rem' }}>Profil</span>
+                <button
+                    onClick={() => setActiveTab('profile')}
+                    style={{
+                        flex: 1,
+                        background: 'none',
+                        border: 'none',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        gap: '4px',
+                        color: activeTab === 'profile' ? 'var(--accent-secondary)' : 'var(--text-muted)',
+                        transition: 'all 0.3s ease',
+                        cursor: 'pointer'
+                    }}
+                >
+                    <User size={22} />
+                    <span style={{ fontSize: '0.75rem', fontWeight: activeTab === 'profile' ? '600' : '400' }}>Profil</span>
                 </button>
             </div>
         </div>

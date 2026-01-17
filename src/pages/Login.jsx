@@ -1,20 +1,11 @@
 import { useState, useEffect } from 'react';
 import { useWork } from '../context/WorkContext';
 import { useNavigate } from 'react-router-dom';
-import { Download, AlertTriangle } from 'lucide-react';
+import { LogIn, Loader } from 'lucide-react';
 import { StorageService } from '../utils/storage';
 
 export default function Login() {
-    const [mode, setMode] = useState('login'); // 'login' | 'register'
-    const [step, setStep] = useState(1); // 1 = input phone, 2 = verify code
     const [pin, setPin] = useState('');
-
-    // Register State
-    const [regName, setRegName] = useState('');
-    const [regPhone, setRegPhone] = useState('+998');
-    const [smsCode, setSmsCode] = useState(''); // The code user types
-    const [sentCode, setSentCode] = useState(null); // The correct code
-    const [loading, setLoading] = useState(false);
     const [isDbReady, setIsDbReady] = useState(StorageService.isReady());
     const [isSlowConnection, setIsSlowConnection] = useState(false);
     const [syncStatus, setSyncStatus] = useState(StorageService.getSyncStatus());
@@ -64,183 +55,192 @@ export default function Login() {
         }
     };
 
-    const handleSendSms = async (e) => {
-        e.preventDefault();
-        if (regName.length < 3 || regPhone.length < 9) {
-            alert("Ma'lumotlarni to'liq kiriting!");
-            return;
-        }
-
-        setLoading(true);
-        const code = Math.floor(1000 + Math.random() * 9000).toString();
-
-        try {
-            const { SmsService } = await import('../utils/sms');
-            const result = await SmsService.sendCode(regPhone, code);
-
-            if (result.success) {
-                setSentCode(code);
-                setStep(2);
-                // ALWAYS show code in alert for now as per user request (mock mode)
-                alert(`Tasdiqlash kodi: ${code}\n(Hozircha test rejimida ekranda ko'rsatiladi)`);
-            } else {
-                // If real SMS fails, we still allow testing with mock mode
-                setSentCode(code);
-                setStep(2);
-                alert(`Eskiz.uz ulanmagan. TEST rejimi faollashdi.\nTasdiqlash kodi: ${code}`);
-            }
-        } catch (err) {
-            console.error(err);
-            alert("Tizimda xatolik yuz berdi.");
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    const handleVerifyFilter = (e) => {
-        e.preventDefault();
-        if (smsCode === sentCode) {
-            // Success
-            import('../utils/storage').then(m => {
-                const newUser = m.StorageService.registerUser({ name: regName, phone: regPhone });
-                // Auto login
-                login(newUser.pin); // Note: registerUser sets PIN to last 4 digits of phone
-                alert(`Muvaffaqiyatli! Sizning PIN kodingiz: ${newUser.pin} (Telefoningiz oxirgi 4 raqami)`);
-                navigate('/driver');
-            });
-        } else {
-            alert("Kod noto'g'ri!");
-        }
-    };
-
     return (
-        <div className="mobile-container" style={{ justifyContent: 'center', background: '#F8FAFC' }}>
-            <div className="card text-center" style={{ padding: '2rem' }}>
-                <h1 className="text-primary font-bold" style={{ fontSize: '2rem', marginBottom: '1rem' }}>Orasta Avto MCHJ</h1>
+        <div className="mobile-container" style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '2rem',
+            position: 'relative',
+            overflow: 'hidden'
+        }}>
+            {/* Animated Background Blobs */}
+            <div style={{
+                position: 'absolute',
+                top: '-50%',
+                left: '-50%',
+                width: '200%',
+                height: '200%',
+                background: 'radial-gradient(circle at 30% 50%, rgba(99, 102, 241, 0.15) 0%, transparent 50%)',
+                animation: 'float 20s ease-in-out infinite',
+                pointerEvents: 'none'
+            }} />
+            <div style={{
+                position: 'absolute',
+                bottom: '-50%',
+                right: '-50%',
+                width: '200%',
+                height: '200%',
+                background: 'radial-gradient(circle at 70% 50%, rgba(139, 92, 246, 0.15) 0%, transparent 50%)',
+                animation: 'float 15s ease-in-out infinite reverse',
+                pointerEvents: 'none'
+            }} />
 
-                {mode === 'login' ? (
-                    <>
-                        <p className="text-light" style={{ marginBottom: '2rem' }}>Tizimga kirish</p>
-                        <form onSubmit={handleLogin} className="flex-col">
-                            <input
-                                type="tel"
-                                placeholder="PIN kodni kiriting"
-                                value={pin}
-                                onChange={(e) => setPin(e.target.value)}
-                                className="input"
-                                style={{ textAlign: 'center', fontSize: '1.2rem', marginBottom: '1rem' }}
-                            />
-                            <button type="submit" className="btn btn-primary" disabled={!isDbReady}>
-                                {isDbReady ? 'Kirish' : 'Bog\'lanmoqda...'}
-                            </button>
-                        </form>
-                        <div style={{ marginTop: '1rem' }}>
-                            <button
-                                onClick={() => setMode('register')}
-                                className="text-primary text-sm"
-                                style={{ background: 'none', border: 'none', cursor: 'pointer', opacity: isDbReady ? 1 : 0.5 }}
-                                disabled={!isDbReady}
-                            >
-                                Ro'yxatdan o'tish
-                            </button>
-                        </div>
-                    </>
-                ) : (
-                    <>
-                        <p className="text-light" style={{ marginBottom: '2rem' }}>Ro'yxatdan o'tish</p>
-
-                        {step === 1 ? (
-                            <form onSubmit={handleSendSms} className="flex-col" style={{ gap: '0.5rem' }}>
-                                <input
-                                    type="text"
-                                    placeholder="Ism Familiya"
-                                    value={regName}
-                                    onChange={(e) => setRegName(e.target.value)}
-                                    className="input"
-                                />
-                                <input
-                                    type="tel"
-                                    placeholder="+998 90 123 45 67"
-                                    value={regPhone}
-                                    onChange={(e) => setRegPhone(e.target.value)}
-                                    className="input"
-                                />
-                                <button type="submit" className="btn btn-primary" disabled={loading || !isDbReady}>
-                                    {loading ? 'Kutilmoqda...' : (isDbReady ? 'Kod olish (SMS)' : 'Ma\'lumotlar yuklanmoqda...')}
-                                </button>
-                                {isSlowConnection && !isDbReady && (
-                                    <p className="text-xs text-red-500 mt-2 flex items-center justify-center gap-1">
-                                        <AlertTriangle size={12} /> Internet juda sekin, kutilmoqda...
-                                    </p>
-                                )}
-                                <p className="text-center text-[10px] text-light mt-4 uppercase tracking-widest opacity-50">
-                                    Status: {syncStatus}
-                                </p>
-                            </form>
-                        ) : (
-                            <form onSubmit={handleVerifyFilter} className="flex-col" style={{ gap: '1rem' }}>
-                                <p className="text-sm">Telefoningizga kod yuborildi: <br /> <b>{regPhone}</b></p>
-                                <input
-                                    type="number"
-                                    placeholder="----"
-                                    value={smsCode}
-                                    onChange={(e) => setSmsCode(e.target.value)}
-                                    className="input"
-                                    style={{ textAlign: 'center', letterSpacing: '5px', fontSize: '1.5rem' }}
-                                />
-                                <button type="submit" className="btn btn-primary" disabled={loading}>
-                                    {loading ? 'Yuborilmoqda...' : 'Tasdiqlash'}
-                                </button>
-                            </form>
-                        )}
-
-                        <div style={{ marginTop: '1rem' }}>
-                            <button onClick={() => { setMode('login'); setStep(1); }} className="text-light text-sm" style={{ background: 'none', border: 'none', cursor: 'pointer' }}>
-                                Bekor qilish (Kirish)
-                            </button>
-                        </div>
-                    </>
-                )}
-
-                {/* V4 Legal Consent Footer */}
-                <div style={{ marginTop: '2rem', fontSize: '0.7rem', color: '#666', textAlign: 'center', borderTop: '1px solid #eee', paddingTop: '1rem' }}>
-                    <p>🔐 <strong>Xavfsizlik & Monitoring</strong></p>
-                    <p>Ushbu ilovadan foydalanish orqali siz <a href="#" onClick={(e) => { e.preventDefault(); import('../utils/storage').then(m => alert(m.StorageService.getSettings().public_contract)); }} style={{ color: '#3B82F6' }}>Shartnoma</a> shartlariga rozilik bildirasiz.</p>
-                    <div style={{ marginTop: '2rem', padding: '1rem', borderTop: '1px solid #eee' }}>
-                        <p className="text-light text-xs" style={{ marginBottom: '0.5rem' }}>© 2026 Orasta Avto MCHJ. Barcha huquqlar himoyalangan.</p>
-                        <p className="text-light text-xs" style={{ opacity: 0.5, fontSize: '0.6rem' }}>Version: 4.1.0 (Firebase Sync Active)</p>
-                        <button
-                            id="install-login-btn"
-                            className="text-primary text-xs flex items-center gap-1"
-                            style={{ background: 'none', border: 'none', cursor: 'pointer', margin: '0.5rem auto', display: 'none' }}
-                        >
-                            <Download size={14} /> Ilovani yuklab olish
-                        </button>
+            {/* Login Card */}
+            <div className="card fade-in" style={{
+                maxWidth: '420px',
+                width: '100%',
+                padding: '3rem 2.5rem',
+                position: 'relative',
+                zIndex: 1
+            }}>
+                {/* Logo/Brand */}
+                <div style={{
+                    textAlign: 'center',
+                    marginBottom: '2.5rem'
+                }}>
+                    <div style={{
+                        width: '80px',
+                        height: '80px',
+                        margin: '0 auto 1.5rem',
+                        background: 'linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%)',
+                        borderRadius: '24px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        boxShadow: '0 8px 24px rgba(99, 102, 241, 0.4)',
+                        animation: 'pulse 2s ease-in-out infinite'
+                    }}>
+                        <LogIn size={40} color="#fff" />
                     </div>
 
-                    {/* Script for PWA installation prompt */}
-                    <script>{`
-                        let loginInstallPrompt = null;
-                        window.addEventListener('beforeinstallprompt', (e) => {
-                            e.preventDefault();
-                            loginInstallPrompt = e;
-                            const btn = document.getElementById('install-login-btn');
-                            if (btn) btn.style.display = 'flex';
-                        });
+                    <h1 style={{
+                        fontSize: '2rem',
+                        fontWeight: '800',
+                        background: 'linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%)',
+                        WebkitBackgroundClip: 'text',
+                        WebkitTextFillColor: 'transparent',
+                        marginBottom: '0.5rem'
+                    }}>
+                        Orasta Avto
+                    </h1>
+                    <p style={{
+                        color: 'var(--text-secondary)',
+                        fontSize: '0.95rem'
+                    }}>
+                        Tizimga kirish
+                    </p>
+                </div>
 
-                        document.getElementById('install-login-btn')?.addEventListener('click', async () => {
-                            if (loginInstallPrompt) {
-                                loginInstallPrompt.prompt();
-                                const { outcome } = await loginInstallPrompt.userChoice;
-                                if (outcome === 'accepted') {
-                                    document.getElementById('install-login-btn').style.display = 'none';
-                                }
-                                loginInstallPrompt = null;
-                            }
-                        });
-                    `}</script>
+                {/* Login Form */}
+                <form onSubmit={handleLogin} style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+                    <div>
+                        <label style={{
+                            display: 'block',
+                            marginBottom: '0.5rem',
+                            fontSize: '0.875rem',
+                            fontWeight: '500',
+                            color: 'var(--text-secondary)'
+                        }}>
+                            PIN Kod
+                        </label>
+                        <input
+                            type="tel"
+                            placeholder="••••"
+                            value={pin}
+                            onChange={(e) => setPin(e.target.value)}
+                            className="input"
+                            style={{
+                                textAlign: 'center',
+                                fontSize: '1.5rem',
+                                letterSpacing: '0.5rem',
+                                fontWeight: '600'
+                            }}
+                            autoFocus
+                            maxLength={4}
+                        />
+                    </div>
+
+                    <button
+                        type="submit"
+                        className="btn btn-primary glow"
+                        disabled={!isDbReady}
+                        style={{
+                            padding: '1rem',
+                            fontSize: '1rem'
+                        }}
+                    >
+                        {isDbReady ? (
+                            <>
+                                <LogIn size={20} />
+                                Kirish
+                            </>
+                        ) : (
+                            <>
+                                <Loader size={20} className="animate-spin" />
+                                Bog'lanmoqda...
+                            </>
+                        )}
+                    </button>
+                </form>
+
+                {/* Connection Status */}
+                {isSlowConnection && !isDbReady && (
+                    <div style={{
+                        marginTop: '1.5rem',
+                        padding: '1rem',
+                        background: 'rgba(245, 158, 11, 0.1)',
+                        border: '1px solid rgba(245, 158, 11, 0.3)',
+                        borderRadius: '12px',
+                        textAlign: 'center',
+                        fontSize: '0.875rem',
+                        color: 'var(--accent-warning)'
+                    }}>
+                        ⚠️ Internet sekin. Kuting...
+                    </div>
+                )}
+
+                {/* Legal Footer */}
+                <div style={{
+                    marginTop: '2.5rem',
+                    paddingTop: '1.5rem',
+                    borderTop: '1px solid var(--glass-border)',
+                    textAlign: 'center'
+                }}>
+                    <p style={{
+                        fontSize: '0.75rem',
+                        color: 'var(--text-muted)',
+                        lineHeight: '1.6'
+                    }}>
+                        🔐 <strong style={{ color: 'var(--text-secondary)' }}>Xavfsizlik & Monitoring</strong><br />
+                        Tizimga kirishda sizning barcha harakatlaringiz qayd etiladi va monitoring qilinadi.
+                        <br /><br />
+                        Davom etish orqali siz <strong>Kompaniya shartlari</strong>ga rozilik bildirasiz.
+                    </p>
                 </div>
             </div>
+
+            <style>{`
+                @keyframes float {
+                    0%, 100% { transform: translate(0, 0) rotate(0deg); }
+                    33% { transform: translate(30px, -30px) rotate(120deg); }
+                    66% { transform: translate(-20px, 20px) rotate(240deg); }
+                }
+                
+                @keyframes pulse {
+                    0%, 100% { transform: scale(1); }
+                    50% { transform: scale(1.05); }
+                }
+                
+                @keyframes spin {
+                    from { transform: rotate(0deg); }
+                    to { transform: rotate(360deg); }
+                }
+                
+                .animate-spin {
+                    animation: spin 1s linear infinite;
+                }
+            `}</style>
         </div>
     );
 }
