@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react';
 import { useWork } from '../context/WorkContext';
+import { useTheme } from '../context/ThemeContext';
 import { useNavigate } from 'react-router-dom';
-import { LogIn, Loader } from 'lucide-react';
+import { LogIn, Loader, Sun, Moon, Zap } from 'lucide-react';
 import { StorageService } from '../utils/storage';
 
 export default function Login() {
@@ -11,6 +12,7 @@ export default function Login() {
     const [syncStatus, setSyncStatus] = useState(StorageService.getSyncStatus());
 
     const { login } = useWork();
+    const { themeMode, setThemeMode } = useTheme();
     const navigate = useNavigate();
 
     // Wait for Firebase Sync
@@ -55,6 +57,17 @@ export default function Login() {
         }
     };
 
+    const [currentBgIndex, setCurrentBgIndex] = useState(0);
+    const backgrounds = ['/bg-1.jpg', '/bg-2.jpg', '/bg-3.png', '/bg-4.png', '/bg-5.png'];
+
+    // Rotate background every 5 seconds
+    useEffect(() => {
+        const interval = setInterval(() => {
+            setCurrentBgIndex((prev) => (prev + 1) % backgrounds.length);
+        }, 5000);
+        return () => clearInterval(interval);
+    }, []);
+
     return (
         <div className="mobile-container" style={{
             display: 'flex',
@@ -64,27 +77,78 @@ export default function Login() {
             position: 'relative',
             overflow: 'hidden'
         }}>
-            {/* Animated Background Blobs */}
+            {/* Rotating Background Images */}
+            {backgrounds.map((bg, index) => (
+                <div key={bg} style={{
+                    position: 'absolute',
+                    top: 0,
+                    left: 0,
+                    width: '100%',
+                    height: '100%',
+                    backgroundImage: `url(${bg})`,
+                    backgroundSize: 'cover',
+                    backgroundPosition: 'center',
+                    opacity: currentBgIndex === index ? 1 : 0,
+                    transition: 'opacity 1.5s ease-in-out',
+                    zIndex: 0
+                }} />
+            ))}
+
+            {/* Theme Toggle Buttons - Top Right */}
             <div style={{
                 position: 'absolute',
-                top: '-50%',
-                left: '-50%',
-                width: '200%',
-                height: '200%',
-                background: 'radial-gradient(circle at 30% 50%, rgba(99, 102, 241, 0.15) 0%, transparent 50%)',
-                animation: 'float 20s ease-in-out infinite',
-                pointerEvents: 'none'
-            }} />
-            <div style={{
-                position: 'absolute',
-                bottom: '-50%',
-                right: '-50%',
-                width: '200%',
-                height: '200%',
-                background: 'radial-gradient(circle at 70% 50%, rgba(139, 92, 246, 0.15) 0%, transparent 50%)',
-                animation: 'float 15s ease-in-out infinite reverse',
-                pointerEvents: 'none'
-            }} />
+                top: '1.5rem',
+                right: '1.5rem',
+                display: 'flex',
+                gap: '0.5rem',
+                zIndex: 10
+            }}>
+                <button
+                    onClick={() => setThemeMode('auto')}
+                    className="btn btn-outline"
+                    title="Avto rejim"
+                    style={{
+                        background: themeMode === 'auto' ? 'var(--accent-primary)' : 'rgba(255, 255, 255, 0.1)',
+                        color: themeMode === 'auto' ? '#fff' : 'var(--text-secondary)',
+                        borderColor: themeMode === 'auto' ? 'var(--accent-primary)' : 'rgba(255, 255, 255, 0.2)',
+                        padding: '0.5rem 0.75rem',
+                        minWidth: 'auto',
+                        backdropFilter: 'blur(10px)'
+                    }}
+                >
+                    <Zap size={16} />
+                </button>
+                <button
+                    onClick={() => setThemeMode('light')}
+                    className="btn btn-outline"
+                    title="Yorqin rejim"
+                    style={{
+                        background: themeMode === 'light' ? 'var(--accent-warning)' : 'rgba(255, 255, 255, 0.1)',
+                        color: themeMode === 'light' ? '#fff' : 'var(--text-secondary)',
+                        borderColor: themeMode === 'light' ? 'var(--accent-warning)' : 'rgba(255, 255, 255, 0.2)',
+                        padding: '0.5rem 0.75rem',
+                        minWidth: 'auto',
+                        backdropFilter: 'blur(10px)'
+                    }}
+                >
+                    <Sun size={16} />
+                </button>
+                <button
+                    onClick={() => setThemeMode('dark')}
+                    className="btn btn-outline"
+                    title="Qorong'i rejim"
+                    style={{
+                        background: themeMode === 'dark' ? 'var(--accent-secondary)' : 'rgba(255, 255, 255, 0.1)',
+                        color: themeMode === 'dark' ? '#fff' : 'var(--text-secondary)',
+                        borderColor: themeMode === 'dark' ? 'var(--accent-secondary)' : 'rgba(255, 255, 255, 0.2)',
+                        padding: '0.5rem 0.75rem',
+                        minWidth: 'auto',
+                        backdropFilter: 'blur(10px)'
+                    }}
+                >
+                    <Moon size={16} />
+                </button>
+            </div>
 
             {/* Login Card */}
             <div className="card fade-in" style={{

@@ -3,6 +3,7 @@ import Login from './pages/Login';
 import DriverDashboard from './pages/DriverDashboard';
 import AdminDashboard from './pages/AdminDashboard';
 import { WorkProvider } from './context/WorkContext';
+import { ThemeProvider } from './context/ThemeContext';
 import PWAInstall from './components/PWAInstall';
 import React from 'react';
 
@@ -40,17 +41,19 @@ class ErrorBoundary extends React.Component {
 function App() {
   return (
     <ErrorBoundary>
-      <Router>
+      <ThemeProvider>
         <WorkProvider>
-          <PWAInstall />
-          <Routes>
-            <Route path="/login" element={<Login />} />
-            <Route path="/driver" element={<DriverDashboard />} />
-            <Route path="/admin" element={<AdminDashboard />} />
-            <Route path="/" element={<Navigate to="/login" replace />} />
-          </Routes>
+          <Router>
+            <PWAInstall />
+            <Routes>
+              <Route path="/login" element={<Login />} />
+              <Route path="/driver" element={<DriverDashboard />} />
+              <Route path="/admin" element={<AdminDashboard />} />
+              <Route path="/" element={<Navigate to="/login" replace />} />
+            </Routes>
+          </Router>
         </WorkProvider>
-      </Router>
+      </ThemeProvider>
     </ErrorBoundary>
   );
 }

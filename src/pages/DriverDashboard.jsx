@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useWork } from '../context/WorkContext';
-import { Play, Pause, Square, Power, Truck, Coffee, ClipboardList, Clock, User, FileText, LogOut, Wrench, CheckCircle, Map } from 'lucide-react';
+import { useTheme } from '../context/ThemeContext';
+import { Play, Pause, Square, Power, Truck, Coffee, ClipboardList, Clock, User, FileText, LogOut, Wrench, CheckCircle, Map, Sun, Moon, Zap } from 'lucide-react';
 import { MapContainer, TileLayer, Marker, Popup } from 'react-leaflet';
 import L from 'leaflet';
 import { StorageService } from '../utils/storage';
@@ -21,6 +22,7 @@ export default function DriverDashboard() {
         startSession, startLoading, stopLoading, pauseWork, endDay, resumeDay,
         reportBreakdown, resolveBreakdown
     } = useWork();
+    const { themeMode, setThemeMode } = useTheme();
 
     const navigate = useNavigate();
     const [activeTab, setActiveTab] = useState('work');
@@ -128,14 +130,60 @@ export default function DriverDashboard() {
                         </div>
                     </div>
                 </div>
-                <button onClick={() => { logout(); navigate('/login'); }} className="btn btn-outline" style={{
-                    background: 'rgba(239, 68, 68, 0.1)',
-                    borderColor: 'var(--accent-danger)',
-                    color: 'var(--accent-danger)',
-                    padding: '10px'
-                }}>
-                    <Power size={20} />
-                </button>
+                <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                    {/* Theme Toggle Buttons */}
+                    <button
+                        onClick={() => setThemeMode('auto')}
+                        className="btn btn-outline"
+                        title="Avto rejim"
+                        style={{
+                            background: themeMode === 'auto' ? 'var(--accent-primary)' : 'transparent',
+                            color: themeMode === 'auto' ? '#fff' : 'var(--text-secondary)',
+                            borderColor: themeMode === 'auto' ? 'var(--accent-primary)' : 'var(--glass-border)',
+                            padding: '10px',
+                            minWidth: 'auto'
+                        }}
+                    >
+                        <Zap size={18} />
+                    </button>
+                    <button
+                        onClick={() => setThemeMode('light')}
+                        className="btn btn-outline"
+                        title="Yorqin rejim"
+                        style={{
+                            background: themeMode === 'light' ? 'var(--accent-warning)' : 'transparent',
+                            color: themeMode === 'light' ? '#fff' : 'var(--text-secondary)',
+                            borderColor: themeMode === 'light' ? 'var(--accent-warning)' : 'var(--glass-border)',
+                            padding: '10px',
+                            minWidth: 'auto'
+                        }}
+                    >
+                        <Sun size={18} />
+                    </button>
+                    <button
+                        onClick={() => setThemeMode('dark')}
+                        className="btn btn-outline"
+                        title="Qorong'i rejim"
+                        style={{
+                            background: themeMode === 'dark' ? 'var(--accent-secondary)' : 'transparent',
+                            color: themeMode === 'dark' ? '#fff' : 'var(--text-secondary)',
+                            borderColor: themeMode === 'dark' ? 'var(--accent-secondary)' : 'var(--glass-border)',
+                            padding: '10px',
+                            minWidth: 'auto'
+                        }}
+                    >
+                        <Moon size={18} />
+                    </button>
+
+                    <button onClick={() => { logout(); navigate('/login'); }} className="btn btn-outline" style={{
+                        background: 'rgba(239, 68, 68, 0.1)',
+                        borderColor: 'var(--accent-danger)',
+                        color: 'var(--accent-danger)',
+                        padding: '10px'
+                    }}>
+                        <Power size={20} />
+                    </button>
+                </div>
             </div>
 
             {/* Main Content */}

@@ -451,21 +451,20 @@ export const WorkProvider = ({ children }) => {
             const now = Date.now();
             const { latitude, longitude, heading, speed } = pos.coords;
 
-            // THROTTLING LOGIC:
-            // 1. Time: At least 20 seconds between updates
-            // 2. Distance: At least 20 meters difference (approx)
-            // Exception: If speed is high (> 30km/h), update more frequently (every 10s)
+            // THROTTLING LOGIC (Relaxed for smoother "Yandex-like" movement):
+            // 1. Time: Update every 3 seconds (was 20s)
+            // 2. Distance: Update if moved > 5 meters (was 20m)
 
             const timeDiff = now - lastUpdate;
-            const isHighSpeed = (speed || 0) > 8.3; // > 30 km/h
-            const minTime = isHighSpeed ? 10000 : 20000;
+            const minTime = 3000; // 3 seconds
 
             if (timeDiff < minTime) return;
 
             // Distance check (simple Euclidean approx is enough for this)
+            // Distance check
             const dist = Math.sqrt(Math.pow(latitude - lastLat, 2) + Math.pow(longitude - lastLng, 2));
-            // roughly 0.0002 degrees is ~20 meters
-            if (dist < 0.0002 && timeDiff < 60000) return; // Force update every 1 min even if still
+            // roughly 0.00005 degrees is ~5 meters
+            if (dist < 0.00005 && timeDiff < 30000) return; // Still force update every 30s
 
             // Update State & DB
             console.log(`📍 Location Update: ${latitude.toFixed(5)}, ${longitude.toFixed(5)}`);

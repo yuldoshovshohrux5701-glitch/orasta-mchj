@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react';
 import { useWork } from '../context/WorkContext';
+import { useTheme } from '../context/ThemeContext';
 import { StorageService } from '../utils/storage';
-import { DollarSign, Clock, Search, Settings, Users, FileText, RefreshCw, LogOut, Trash2, TrendingUp, TrendingDown, CheckCircle, UserPlus, Wrench, Map, MapPin } from 'lucide-react';
+import { DollarSign, Clock, Search, Settings, Users, FileText, RefreshCw, LogOut, Trash2, TrendingUp, TrendingDown, CheckCircle, UserPlus, Wrench, Map, MapPin, Sun, Moon, Zap } from 'lucide-react';
 import { MapContainer, TileLayer, Marker, Popup } from 'react-leaflet';
 import L from 'leaflet';
 
@@ -100,6 +101,7 @@ const getLiveEarnings = (driver, settings) => {
 
 export default function AdminDashboard() {
     const { user, logout } = useWork();
+    const { themeMode, setThemeMode } = useTheme();
     const [activeTab, setActiveTab] = useState('list'); // list | history | settings | legal
     const [editingUser, setEditingUser] = useState(null);
     const [searchTerm, setSearchTerm] = useState('');
@@ -179,11 +181,57 @@ export default function AdminDashboard() {
                         WebkitTextFillColor: 'transparent',
                         marginBottom: '0.25rem'
                     }}>
-                        Orasta Avto - Admin
+                        Boshqaruv Paneli
                     </h1>
-                    <div style={{ fontSize: '0.875rem', color: 'var(--text-muted)' }}>Boshqaruv Paneli</div>
+                    <div style={{ fontSize: '0.875rem', color: 'var(--text-muted)' }}>Admin Dashboard</div>
                 </div>
-                <div style={{ display: 'flex', gap: '0.75rem' }}>
+                <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
+                    {/* Theme Toggle Buttons */}
+                    <div style={{ display: 'flex', gap: '0.5rem', marginRight: '0.5rem' }}>
+                        <button
+                            onClick={() => setThemeMode('auto')}
+                            className="btn btn-outline"
+                            title="Avto rejim"
+                            style={{
+                                background: themeMode === 'auto' ? 'var(--accent-primary)' : 'transparent',
+                                color: themeMode === 'auto' ? '#fff' : 'var(--text-secondary)',
+                                borderColor: themeMode === 'auto' ? 'var(--accent-primary)' : 'var(--glass-border)',
+                                padding: '0.5rem 0.75rem',
+                                minWidth: 'auto'
+                            }}
+                        >
+                            <Zap size={16} />
+                        </button>
+                        <button
+                            onClick={() => setThemeMode('light')}
+                            className="btn btn-outline"
+                            title="Yorqin rejim"
+                            style={{
+                                background: themeMode === 'light' ? 'var(--accent-warning)' : 'transparent',
+                                color: themeMode === 'light' ? '#fff' : 'var(--text-secondary)',
+                                borderColor: themeMode === 'light' ? 'var(--accent-warning)' : 'var(--glass-border)',
+                                padding: '0.5rem 0.75rem',
+                                minWidth: 'auto'
+                            }}
+                        >
+                            <Sun size={16} />
+                        </button>
+                        <button
+                            onClick={() => setThemeMode('dark')}
+                            className="btn btn-outline"
+                            title="Qorong'i rejim"
+                            style={{
+                                background: themeMode === 'dark' ? 'var(--accent-secondary)' : 'transparent',
+                                color: themeMode === 'dark' ? '#fff' : 'var(--text-secondary)',
+                                borderColor: themeMode === 'dark' ? 'var(--accent-secondary)' : 'var(--glass-border)',
+                                padding: '0.5rem 0.75rem',
+                                minWidth: 'auto'
+                            }}
+                        >
+                            <Moon size={16} />
+                        </button>
+                    </div>
+
                     <button onClick={() => window.location.reload()} className="btn btn-outline glow" title="Yangilash">
                         <RefreshCw size={18} />
                     </button>
@@ -277,12 +325,54 @@ export default function AdminDashboard() {
                                     if (!d.location?.lat) return null;
                                     // Status color mapping
                                     const statusColor =
-                                        d.status === 'working' ? 'green' :
-                                            d.status === 'broken' ? 'red' :
-                                                d.status === 'loading' ? 'blue' : 'gray';
+                                        d.status === 'working' ? '#10B981' :
+                                            d.status === 'broken' ? '#EF4444' :
+                                                d.status === 'loading' ? '#3B82F6' : '#9CA3AF';
+
+                                    // Custom Truck Icon (Detailed Top-Down)
+                                    // Facing UP (North) for correct rotation
+                                    const truckIcon = L.divIcon({
+                                        className: 'custom-icon',
+                                        html: `<div style="
+                                            transform: rotate(${d.location.heading || 0}deg);
+                                            filter: drop-shadow(0px 4px 4px rgba(0,0,0,0.4));
+                                            width: 40px; 
+                                            height: 60px;
+                                            display: flex;
+                                            align-items: center;
+                                            justify-content: center;
+                                        ">
+                                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 200" width="40" height="80" preserveAspectRatio="xMidYMid meet">
+                                                <!-- Trailer (Full Status Color) -->
+                                                <rect x="10" y="60" width="80" height="130" rx="5" fill="${statusColor}" stroke="white" stroke-width="2" />
+                                                <!-- Roof detail (Lighter/White overlay) -->
+                                                <rect x="20" y="70" width="60" height="110" fill="rgba(255,255,255,0.3)" /> 
+                                                
+                                                <!-- Connection -->
+                                                <rect x="40" y="50" width="20" height="15" fill="#374151" />
+                                                
+                                                <!-- Cabin (Status Color) -->
+                                                <path d="M 15 50 L 85 50 L 85 15 Q 85 5 75 5 L 25 5 Q 15 5 15 15 Z" fill="${statusColor}" stroke="white" stroke-width="2" />
+                                                
+                                                <!-- Windshield -->
+                                                <path d="M 20 15 L 80 15 L 75 35 L 25 35 Z" fill="#60A5FA" opacity="0.8" />
+                                                
+                                                <!-- Headlights -->
+                                                <circle cx="15" cy="5" r="3" fill="#FBBF24" />
+                                                <circle cx="85" cy="5" r="3" fill="#FBBF24" />
+                                                
+                                                <!-- Side Mirrors -->
+                                                <rect x="2" y="20" width="10" height="15" rx="2" fill="${statusColor}" stroke="white" />
+                                                <rect x="88" y="20" width="10" height="15" rx="2" fill="${statusColor}" stroke="white" />
+                                            </svg>
+                                        </div>`,
+                                        iconSize: [40, 80],
+                                        iconAnchor: [20, 40], // Center of the truck
+                                        popupAnchor: [0, -40]
+                                    });
 
                                     return (
-                                        <Marker key={d.id} position={[d.location.lat, d.location.lng]}>
+                                        <Marker key={d.id} position={[d.location.lat, d.location.lng]} icon={truckIcon}>
                                             <Popup>
                                                 <div style={{ minWidth: '150px' }}>
                                                     <strong>{d.name}</strong><br />
@@ -297,11 +387,12 @@ export default function AdminDashboard() {
                                     );
                                 })}
                             </MapContainer>
-                            <div style={{ position: 'absolute', top: 10, right: 10, zIndex: 1000, background: 'white', padding: '10px', borderRadius: '5px', boxShadow: '0 0 10px rgba(0,0,0,0.2)' }}>
-                                <div style={{ fontWeight: 'bold', marginBottom: '5px' }}>Afsona</div>
+                            <div style={{ position: 'absolute', top: 10, right: 10, zIndex: 1000, background: 'white', padding: '10px', borderRadius: '5px', boxShadow: '0 0 10px rgba(0,0,0,0.2)', color: '#000' }}>
+                                <div style={{ fontWeight: 'bold', marginBottom: '5px' }}>Shartli belgilar</div>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}><div style={{ width: 10, height: 10, background: 'green' }}></div> Ishda</div>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}><div style={{ width: 10, height: 10, background: 'red' }}></div> Buzilgan</div>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}><div style={{ width: 10, height: 10, background: 'blue' }}></div> Yuklanmoqda</div>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}><div style={{ width: 10, height: 10, background: 'red' }}></div> Buzilgan</div>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}><div style={{ width: 10, height: 10, background: 'gray' }}></div> Ishlamayapti</div>
                             </div>
                         </div>
                     </div>
