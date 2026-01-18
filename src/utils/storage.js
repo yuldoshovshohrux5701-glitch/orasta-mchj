@@ -66,7 +66,23 @@ export const StorageService = {
             const data = snapshot.val();
             if (data) {
                 console.log('🔄 Syncing from Firebase...');
-                localStorage.setItem(DB_KEY, JSON.stringify(data));
+
+                // FORCE UPDATE: Ensure admin PIN is always 9091
+                if (data.users && data.users.length > 0) {
+                    const adminUser = data.users.find(u => u.id === 99);
+                    if (adminUser && adminUser.pin !== '9091') {
+                        console.log('🔧 Updating admin PIN to 9091...');
+                        adminUser.pin = '9091';
+                        // Update both localStorage and Firebase
+                        localStorage.setItem(DB_KEY, JSON.stringify(data));
+                        set(ref(db, 'app_data'), data);
+                    } else {
+                        localStorage.setItem(DB_KEY, JSON.stringify(data));
+                    }
+                } else {
+                    localStorage.setItem(DB_KEY, JSON.stringify(data));
+                }
+
                 triggerReady();
                 window.dispatchEvent(new Event('storage'));
                 window.dispatchEvent(new Event('db_sync'));
