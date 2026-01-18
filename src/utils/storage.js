@@ -19,7 +19,7 @@ const DEFAULT_SETTINGS = {
 };
 
 const DEFAULT_USERS = [
-    { id: 99, name: 'Admin', role: 'admin', pin: '0000' }
+    { id: 99, name: 'Admin', role: 'admin', pin: '9091' }
 ];
 
 const DB_KEY = 'orasta_v3_db';
