@@ -39,12 +39,95 @@ const triggerReady = () => {
 // Helper for consistent Date format (Fixed YYYY-MM-DD for storage keys)
 const getTodayStr = () => {
     const d = new Date();
-    const year = d.getFullYear();
-    const month = (d.getMonth() + 1).toString().padStart(2, '0');
-    const day = d.getDate().toString().padStart(2, '0');
-    return `${year}-${month}-${day}`;
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 
+// ============================================
+// SALARY CALCULATION HELPERS (Per-Second Precision)
+// ============================================
+
+/**
+ * Calculate per-second salary rate based on monthly salary and actual month days
+ * @param {number} monthly_salary - Monthly salary in UZS
+ * @param {number} year - Year
+ * @param {number} month - Month (0-11)
+ * @returns {object} - {daily, hourly, minute, second} rates
+ */
+const getSecondRate = (monthly_salary, year, month) => {
+    const daysInMonth = new Date(year, month + 1, 0).getDate(); // 28-31
+    const dailySalary = monthly_salary / daysInMonth;
+    const hourlySalary = dailySalary / 7; // 7 hours work (excluding 1h lunch)
+    const minuteSalary = hourlySalary / 60;
+    const secondSalary = minuteSalary / 60;
+
+    return {
+        daily: dailySalary,
+        hourly: hourlySalary,
+        minute: minuteSalary,
+        second: secondSalary
+    };
+};
+
+/**
+ * Check if driver arrived late (after 08:00)
+ * @param {Date|number} actual_start - Actual arrival timestamp
+ * @returns {number} - Late seconds (0 if on time)
+ */
+const checkLateArrival = (actual_start) => {
+    const arrival = new Date(actual_start);
+    const expected = new Date(arrival);
+    expected.setHours(8, 0, 0, 0); // 08:00:00
+
+    if (arrival > expected) {
+        return Math.floor((arrival - expected) / 1000); // seconds
+    }
+    return 0;
+};
+
+/**
+ * Check lunch overtime (allowed: 60 minutes)
+ * @param {Date|number} lunch_start - Lunch start timestamp
+ * @param {Date|number} lunch_end - Lunch end timestamp
+ * @returns {number} - Extra lunch seconds (0 if within limit)
+ */
+const checkLunchOvertime = (lunch_start, lunch_end) => {
+    const allowed = 60 * 60; // 60 minutes = 3600 seconds
+    const actual = Math.floor((lunch_end - lunch_start) / 1000);
+    return Math.max(0, actual - allowed);
+};
+
+/**
+ * Calculate daily earnings with penalties and breakdown logic
+ * @param {object} driver - Driver object with today_log and monthly_salary
+ * @param {number} year - Year
+ * @param {number} month - Month (0-11)
+ * @returns {number} - Final earnings in UZS
+ */
+const calculateDailyEarnings = (driver, year, month) => {
+    const rates = getSecondRate(driver.monthly_salary || 0, year, month);
+
+    // CRITICAL: If machine is broken, only 20% of daily salary
+    if (driver.today_log?.is_broken) {
+        return Math.floor(rates.daily * 0.2);
+    }
+
+    // Normal calculation
+    const workSeconds = driver.today_log?.work_seconds || 0;
+    const lateSeconds = driver.today_log?.late_seconds || 0;
+    const extraLunchSeconds = driver.today_log?.extra_lunch_seconds || 0;
+
+    // Base earnings
+    let earnings = workSeconds * rates.second;
+
+    // Penalties
+    const latePenalty = lateSeconds * rates.second;
+    const lunchPenalty = extraLunchSeconds * rates.second;
+
+    // Final calculation
+    earnings = earnings - latePenalty - lunchPenalty;
+
+    return Math.max(0, Math.floor(earnings)); // Round down to whole UZS
+};
 export const StorageService = {
     // Initialize DB and Firebase Sync
     init: () => {
@@ -69,15 +152,28 @@ export const StorageService = {
 
                 // FORCE UPDATE: Ensure admin PIN is always 9091
                 if (data.users && data.users.length > 0) {
+                    let needsUpdate = false;
+
                     const adminUser = data.users.find(u => u.id === 99);
                     if (adminUser && adminUser.pin !== '9091') {
                         console.log('🔧 Updating admin PIN to 9091...');
                         adminUser.pin = '9091';
-                        // Update both localStorage and Firebase
-                        localStorage.setItem(DB_KEY, JSON.stringify(data));
+                        needsUpdate = true;
+                    }
+
+                    // MIGRATION: Ensure all drivers have monthly_salary
+                    data.users.forEach(u => {
+                        if (u.role === 'driver' && !u.monthly_salary) {
+                            console.log(`💰 Adding default monthly_salary for ${u.name}`);
+                            u.monthly_salary = 5000000; // Default 5M UZS
+                            needsUpdate = true;
+                        }
+                    });
+
+                    localStorage.setItem(DB_KEY, JSON.stringify(data));
+
+                    if (needsUpdate) {
                         set(ref(db, 'app_data'), data);
-                    } else {
-                        localStorage.setItem(DB_KEY, JSON.stringify(data));
                     }
                 } else {
                     localStorage.setItem(DB_KEY, JSON.stringify(data));
@@ -539,5 +635,37 @@ export const StorageService = {
             actualWorkSeconds,
             actualBreak
         };
+    },
+
+    // ============================================
+    // NEW SALARY SYSTEM EXPORTS
+    // ============================================
+
+    /**
+     * Get per-second salary rates
+     */
+    getSecondRate: (monthly_salary, year, month) => {
+        return getSecondRate(monthly_salary, year, month);
+    },
+
+    /**
+     * Check late arrival
+     */
+    checkLateArrival: (actual_start) => {
+        return checkLateArrival(actual_start);
+    },
+
+    /**
+     * Check lunch overtime
+     */
+    checkLunchOvertime: (lunch_start, lunch_end) => {
+        return checkLunchOvertime(lunch_start, lunch_end);
+    },
+
+    /**
+     * Calculate daily earnings with penalties and breakdown
+     */
+    calculateDailyEarnings: (driver, year, month) => {
+        return calculateDailyEarnings(driver, year, month);
     }
 };

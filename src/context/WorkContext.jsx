@@ -25,7 +25,11 @@ export const WorkProvider = ({ children }) => {
             setSettings(newDb.settings);
             if (userRef.current) {
                 const freshUser = newDb.users.find(u => u.id === userRef.current.id);
-                if (freshUser) setUser(freshUser);
+                if (freshUser) {
+                    setUser(freshUser);
+                    // CRITICAL: Also update localStorage to preserve session across logout/login
+                    localStorage.setItem('v3_user', JSON.stringify(freshUser));
+                }
             }
         };
         window.addEventListener('storage', handleStorage);
@@ -35,6 +39,31 @@ export const WorkProvider = ({ children }) => {
             window.removeEventListener('db_sync', handleStorage);
         };
     }, []);
+
+    // Auto day-end at 18:00
+    useEffect(() => {
+        if (!user || user.role !== 'driver') return;
+
+        const checkAutoEnd = () => {
+            const now = new Date();
+            const hour = now.getHours();
+            const minute = now.getMinutes();
+
+            // If it's 18:00 or later and user is still working
+            if (hour >= 18 && ['working', 'loading', 'paused'].includes(user.status)) {
+                console.log('⏰ Auto day-end at 18:00');
+                endDay();
+            }
+        };
+
+        // Check every minute
+        const interval = setInterval(checkAutoEnd, 60000);
+
+        // Check immediately
+        checkAutoEnd();
+
+        return () => clearInterval(interval);
+    }, [user]);
 
     const login = (pin) => {
         const db = StorageService.getDB();
@@ -59,13 +88,60 @@ export const WorkProvider = ({ children }) => {
     };
 
     const startSession = () => {
-        // "Ishni Boshlash" or resume from pause
+        // "Ishni Boshlash" or resume from pause/lunch
         const dbState = StorageService.getDB();
         const currentUser = dbState.users.find(u => u.id === user.id);
+        const now = Date.now();
+        const today = new Date();
+        const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+
+        // Initialize today_log if needed
+        if (!currentUser.today_log || currentUser.today_log.date !== todayStr) {
+            // Check if there is existing history for today to RESUME from
+            const existingHistory = currentUser.work_history?.find(h => h.date === todayStr);
+
+            if (existingHistory) {
+                console.log('🔄 Restoring today_log from existing history...');
+                currentUser.today_log = {
+                    date: todayStr,
+                    work_seconds: existingHistory.work_seconds || 0,
+                    total_seconds: existingHistory.total_work_seconds || 0, // Mapping history format to log format
+                    total_pause_seconds: existingHistory.total_break_seconds || 0,
+                    total_loads: existingHistory.total_loads || 0,
+                    late_seconds: existingHistory.late_seconds || 0,
+                    extra_lunch_seconds: existingHistory.extra_lunch_seconds || 0,
+                    is_broken: existingHistory.is_broken || false,
+                    total_earned: existingHistory.total_earned || 0,
+                    penalties: existingHistory.penalties || { late: 0, lunch: 0 }
+                };
+            } else {
+                currentUser.today_log = {
+                    date: todayStr,
+                    work_seconds: 0,
+                    total_pause_seconds: 0,
+                    total_loads: 0,
+                    late_seconds: 0,
+                    extra_lunch_seconds: 0,
+                    is_broken: false,
+                    total_earned: 0,
+                    penalties: { late: 0, lunch: 0 }
+                };
+            }
+        }
 
         // If resuming from pause, calculate pause duration
         if (currentUser && currentUser.pause_start) {
-            const pauseDuration = Math.floor((Date.now() - currentUser.pause_start) / 1000);
+            const pauseDuration = Math.floor((now - currentUser.pause_start) / 1000);
+
+            // Check if this was a lunch break
+            if (currentUser.current_session?.lunch_start) {
+                const extraLunchSeconds = StorageService.checkLunchOvertime(currentUser.current_session.lunch_start, now);
+                if (extraLunchSeconds > 0) {
+                    currentUser.today_log.extra_lunch_seconds += extraLunchSeconds;
+                    console.log(`🍽️ Lunch overtime: ${extraLunchSeconds} seconds (${Math.floor(extraLunchSeconds / 60)} minutes)`);
+                }
+                currentUser.current_session.lunch_start = null; // Clear lunch tracking
+            }
 
             // Update today_log with pause time
             if (currentUser.today_log) {
@@ -76,7 +152,30 @@ export const WorkProvider = ({ children }) => {
             StorageService.saveDB(dbState);
         }
 
-        setDriverStatus('working', { current_session: { start: Date.now(), type: 'work', last_sync: Date.now() } });
+        // Check for late arrival (only on first start of the day)
+        if (!currentUser.current_session || !currentUser.current_session.actual_start) {
+            const lateSeconds = StorageService.checkLateArrival(now);
+            if (lateSeconds > 0) {
+                currentUser.today_log.late_seconds = lateSeconds;
+                console.log(`⏰ Late arrival: ${lateSeconds} seconds (${Math.floor(lateSeconds / 60)} minutes)`);
+            }
+            currentUser.current_session = {
+                start: now,
+                actual_start: now,
+                type: 'work',
+                last_sync: now
+            };
+        } else {
+            currentUser.current_session = {
+                ...currentUser.current_session,
+                start: now,
+                type: 'work',
+                last_sync: now
+            };
+        }
+
+        StorageService.saveDB(dbState);
+        setDriverStatus('working', { current_session: currentUser.current_session });
     };
 
     const startLoading = () => {
@@ -91,14 +190,21 @@ export const WorkProvider = ({ children }) => {
     };
 
     const pauseWork = () => {
-        // "Abet" - store pause start time
+        // "Tushlik" - store lunch start time
         const dbState = StorageService.getDB();
         const currentUser = dbState.users.find(u => u.id === user.id);
+        const now = Date.now();
 
         if (currentUser) {
-            currentUser.pause_start = Date.now();
+            currentUser.pause_start = now;
             currentUser.status = 'paused';
-            currentUser.current_session = null;
+
+            // Track lunch start for overtime calculation
+            if (!currentUser.current_session) {
+                currentUser.current_session = {};
+            }
+            currentUser.current_session.lunch_start = now;
+
             StorageService.saveDB(dbState);
             setUser(currentUser);
         }
@@ -107,65 +213,77 @@ export const WorkProvider = ({ children }) => {
     const endDay = () => {
         // "Ish kunini yakunlash"
         if (!user) return;
-        const now = new Date().toLocaleTimeString();
-        const freshUser = StorageService.getDB().users.find(u => u.id === user.id);
-        const updatedTodayLog = { ...(freshUser?.today_log || {}), finished_at: now };
 
-        // Save night work, pause, and breakdown data to work_history
-        const today = new Date().toISOString().split('T')[0];
+        const now = Date.now();
+        const today = new Date();
+        const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+
         const dbState = StorageService.getDB();
         const currentUser = dbState.users.find(u => u.id === user.id);
 
-        if (currentUser && currentUser.work_history) {
-            const todayHistory = currentUser.work_history.find(h => h.date === today);
-            if (todayHistory && currentUser.today_log) {
-                todayHistory.night_work_seconds = currentUser.today_log.night_work_seconds || 0;
-                todayHistory.total_pause_seconds = currentUser.today_log.total_pause_seconds || 0;
-                todayHistory.total_broken_seconds = currentUser.today_log.total_broken_seconds || 0;
-                todayHistory.total_broken_earnings = currentUser.today_log.total_broken_earnings || 0;
-                todayHistory.breakdown_events = currentUser.today_log.breakdown_events || [];
-            }
-            StorageService.saveDB(dbState);
+        if (!currentUser) return;
+
+        // Calculate final earnings with new salary system
+        const finalEarnings = StorageService.calculateDailyEarnings(
+            currentUser,
+            today.getFullYear(),
+            today.getMonth()
+        );
+
+        // Update today_log with final earnings
+        if (currentUser.today_log) {
+            currentUser.today_log.total_earned = finalEarnings;
+            currentUser.today_log.finished_at = new Date().toLocaleTimeString();
+
+            // Calculate penalties for display
+            const rates = StorageService.getSecondRate(
+                currentUser.monthly_salary || 0,
+                today.getFullYear(),
+                today.getMonth()
+            );
+            currentUser.today_log.penalties = {
+                late: Math.floor((currentUser.today_log.late_seconds || 0) * rates.second),
+                lunch: Math.floor((currentUser.today_log.extra_lunch_seconds || 0) * rates.second)
+            };
         }
 
-        // APPLY PENALTIES: Calculate actual daily earnings with penalties
-        const penaltyResult = StorageService.calculateDailyEarnings(currentUser, today);
-
-        // Adjust today's earnings based on penalties
-        if (penaltyResult && currentUser) {
-            const dbState2 = StorageService.getDB();
-            const userToUpdate = dbState2.users.find(u => u.id === user.id);
-
-            if (userToUpdate && userToUpdate.today_log) {
-                // Store penalty information
-                userToUpdate.today_log.daily_salary = penaltyResult.dailySalary;
-                userToUpdate.today_log.work_penalty = penaltyResult.workPenalty;
-                userToUpdate.today_log.break_penalty = penaltyResult.breakPenalty;
-                userToUpdate.today_log.actual_earned = penaltyResult.actualDailySalary;
-
-                // Apply penalty by adjusting earned amount
-                const todayHistory2 = userToUpdate.work_history?.find(h => h.date === today);
-                if (todayHistory2) {
-                    todayHistory2.total_earned = penaltyResult.actualDailySalary;
-                }
-
-                StorageService.saveDB(dbState2);
-
-                console.log(`📊 Day ended with penalties & breakdown:
-                    Daily Salary: ${penaltyResult.dailySalary.toFixed(2)}
-                    Work Penalty: -${penaltyResult.workPenalty.toFixed(2)}
-                    Break Penalty: -${penaltyResult.breakPenalty.toFixed(2)}
-                    Broken Earned (+): ${(userToUpdate.today_log.total_broken_earnings || 0).toFixed(2)}
-                    Actual Earned: ${penaltyResult.actualDailySalary.toFixed(2)}`);
-            }
+        // Save to work_history
+        if (!currentUser.work_history) {
+            currentUser.work_history = [];
         }
 
-        const updatedUser = StorageService.updateUser(user.id, {
-            status: 'finished',
-            today_log: updatedTodayLog,
-            current_session: null
-        });
-        setUser(updatedUser);
+        const existingHistory = currentUser.work_history.find(h => h.date === todayStr);
+        if (existingHistory) {
+            // Update existing
+            existingHistory.total_earned = finalEarnings;
+            existingHistory.work_seconds = currentUser.today_log?.work_seconds || 0;
+            existingHistory.total_loads = currentUser.today_log?.total_loads || 0;
+            existingHistory.late_seconds = currentUser.today_log?.late_seconds || 0;
+            existingHistory.extra_lunch_seconds = currentUser.today_log?.extra_lunch_seconds || 0;
+            existingHistory.is_broken = currentUser.today_log?.is_broken || false;
+            existingHistory.penalties = currentUser.today_log?.penalties || { late: 0, lunch: 0 };
+        } else {
+            // Create new
+            currentUser.work_history.push({
+                date: todayStr,
+                total_earned: finalEarnings,
+                work_seconds: currentUser.today_log?.work_seconds || 0,
+                total_loads: currentUser.today_log?.total_loads || 0,
+                late_seconds: currentUser.today_log?.late_seconds || 0,
+                extra_lunch_seconds: currentUser.today_log?.extra_lunch_seconds || 0,
+                is_broken: currentUser.today_log?.is_broken || false,
+                penalties: currentUser.today_log?.penalties || { late: 0, lunch: 0 }
+            });
+        }
+
+        // Reset for next day
+        currentUser.status = 'finished';
+        currentUser.current_session = null;
+
+        StorageService.saveDB(dbState);
+        setUser(currentUser);
+
+        console.log(`✅ Day ended. Final earnings: ${finalEarnings.toLocaleString()} UZS`);
     };
 
     const resumeDay = () => {
@@ -184,57 +302,36 @@ export const WorkProvider = ({ children }) => {
 
     // Report Breakdown (Mashina Buzildi)
     const reportBreakdown = () => {
-        setDriverStatus('broken', {
-            current_session: { start: Date.now(), type: 'broken', last_sync: Date.now() },
-            current_breakdown_start: Date.now()
-        });
+        const dbState = StorageService.getDB();
+        const currentUser = dbState.users.find(u => u.id === user.id);
+
+        if (currentUser && currentUser.today_log) {
+            // Mark day as broken - will get only 20% of daily salary
+            currentUser.today_log.is_broken = true;
+            currentUser.status = 'broken';
+            currentUser.current_session = null;
+
+            StorageService.saveDB(dbState);
+            setUser(currentUser);
+
+            console.log('🔧 Breakdown reported. Day earnings will be 20% of daily salary.');
+        }
     };
 
     // Resolve Breakdown (Mashina Tuzatildi)
     const resolveBreakdown = () => {
-        // Log the event for detailed history
         const dbState = StorageService.getDB();
         const currentUser = dbState.users.find(u => u.id === user.id);
 
-        if (currentUser && currentUser.current_breakdown_start) {
-            const start = currentUser.current_breakdown_start;
-            const end = Date.now();
-            const duration = Math.floor((end - start) / 1000);
-
-            // Calculate what was earned during this breakdown
-            const now = new Date();
-            const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
-            const dailySalary = currentUser.salary_base / daysInMonth;
-            const secondRate = dailySalary / (8 * 3600);
-            const breakdownEarnings = duration * (secondRate * 0.2);
-
-            const event = {
-                start, end, duration,
-                earned: breakdownEarnings
-            };
-
-            if (!currentUser.today_log) currentUser.today_log = {};
-            if (!currentUser.today_log.breakdown_events) currentUser.today_log.breakdown_events = [];
-
-            currentUser.today_log.breakdown_events.push(event);
-            currentUser.current_breakdown_start = null;
-
-            // Sync to work_history immediately
-            const today = new Date().toISOString().split('T')[0];
-            if (!currentUser.work_history) currentUser.work_history = [];
-            let todayHistory = currentUser.work_history.find(h => h.date === today);
-            if (todayHistory) {
-                if (!todayHistory.breakdown_events) todayHistory.breakdown_events = [];
-                todayHistory.breakdown_events.push(event);
-            }
+        if (currentUser) {
+            currentUser.status = 'idle';
+            currentUser.current_session = null;
 
             StorageService.saveDB(dbState);
-        }
+            setUser(currentUser);
 
-        // Return to working status
-        setDriverStatus('working', {
-            current_session: { start: Date.now(), type: 'work', last_sync: Date.now() }
-        });
+            console.log('✅ Breakdown resolved. Status reset to idle.');
+        }
     };
 
     // Recover offline session when app reopens

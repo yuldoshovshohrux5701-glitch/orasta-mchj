@@ -26,6 +26,16 @@ export default function DriverDashboard() {
 
     const navigate = useNavigate();
     const [activeTab, setActiveTab] = useState('work');
+    const [isConfirmingEnd, setIsConfirmingEnd] = useState(false);
+    const [tick, setTick] = useState(0);
+
+    // Live update interval
+    useEffect(() => {
+        const interval = setInterval(() => {
+            setTick(t => t + 1);
+        }, 1000);
+        return () => clearInterval(interval);
+    }, []);
 
     // Fix Leaflet Marker Icon
     useEffect(() => {
@@ -63,10 +73,133 @@ export default function DriverDashboard() {
         </div>
     );
 
-    const { status = 'idle', today_log } = user;
+    const { status = 'idle', today_log, monthly_salary = 5000000 } = user;
     const earned = today_log?.total_earned || 0;
     const seconds = today_log?.total_seconds || 0;
     const loads = today_log?.total_loads || 0;
+
+    // 1. Calculate DISPLAY SECONDS (Today's cumulative work time)
+    const getDisplaySeconds = () => {
+        let totalSeconds = today_log?.work_seconds || 0;
+
+        // Add live elapsed time ONLY if currently working
+        if (['working', 'loading'].includes(status) && user.current_session?.start) {
+            const startTimestamp = Number(user.current_session.start);
+            if (!isNaN(startTimestamp)) {
+                const elapsed = Math.floor((Date.now() - startTimestamp) / 1000);
+                totalSeconds += Math.max(0, elapsed);
+            }
+        }
+
+        return totalSeconds;
+    };
+
+    const displaySeconds = getDisplaySeconds();
+
+    // 2. Calculate MONTHLY NET EARNINGS (Cumulative for current month)
+    const getMonthlyNetBreakdown = () => {
+        if (!today_log) return { monthly_net: 0, today_gross: 0, today_penalties: 0, today_net: 0 };
+
+        const today = new Date();
+        const year = today.getFullYear();
+        const month = today.getMonth();
+        const currentMonthPrefix = `${year}-${String(month + 1).padStart(2, '0')}`;
+
+        const daysInMonth = new Date(year, month + 1, 0).getDate();
+        const dailySalary = monthly_salary / daysInMonth;
+        const secondRate = dailySalary / (7 * 60 * 60);
+
+        // A. Sum ALL historical net earnings from this month (INCLUDING today if saved)
+        let monthHistoricalNet = 0;
+        let todayInHistory = null;
+        if (user.work_history && Array.isArray(user.work_history)) {
+            user.work_history.forEach(entry => {
+                if (entry.date.startsWith(currentMonthPrefix)) {
+                    monthHistoricalNet += (entry.total_earned || 0);
+                    if (entry.date === today_log.date) {
+                        todayInHistory = entry;
+                    }
+                }
+            });
+        }
+
+        // B. Calculate today's LIVE SESSION DELTA (only current session, not total)
+        let liveSessionDelta = 0;
+        let todayGross = 0;
+        let todayPenalties = 0;
+        let todayNet = 0;
+
+        if (today_log.is_broken) {
+            todayGross = Math.floor(dailySalary * 0.2);
+            todayNet = todayGross;
+        } else {
+            // Calculate based on TOTAL display seconds
+            todayGross = Math.floor(displaySeconds * secondRate);
+            const latePenalty = (today_log.late_seconds || 0) * secondRate;
+            const lunchPenalty = (today_log.extra_lunch_seconds || 0) * secondRate;
+            todayPenalties = Math.floor(latePenalty + lunchPenalty);
+            todayNet = Math.max(0, todayGross - todayPenalties);
+        }
+
+        // If today is already in history, only add the DELTA (new earnings since last save)
+        if (todayInHistory) {
+            liveSessionDelta = todayNet - (todayInHistory.total_earned || 0);
+        } else {
+            // If today is NOT in history yet, add full today's net
+            liveSessionDelta = todayNet;
+        }
+
+        const totalMonthlyNet = Math.floor(monthHistoricalNet + liveSessionDelta);
+
+        return {
+            monthly_net: totalMonthlyNet,
+            today_gross: todayGross,
+            today_penalties: todayPenalties,
+            today_net: todayNet
+        };
+    };
+
+    const earnings = getMonthlyNetBreakdown();
+    const displayEarnings = earnings.monthly_net;
+
+    // Calculate live breakdown stats
+    const getLiveBreakdownStats = () => {
+        if (!today_log) return { seconds: 0, earnings: 0 };
+
+        const storedSeconds = today_log.total_broken_seconds || 0;
+        const storedEarnings = today_log.total_broken_earnings || 0;
+
+        // If currently broken, add live elapsed time and earnings
+        if (status === 'broken' && user.current_breakdown_start) {
+            const elapsedMs = Date.now() - user.current_breakdown_start;
+            const elapsedSeconds = Math.floor(elapsedMs / 1000);
+
+            // CRITICAL: Only calculate compensation if currently within work hours (8:00-18:00)
+            const currentHour = new Date().getHours();
+            const isWorkHours = currentHour >= 8 && currentHour < 18;
+
+            let liveBreakdownEarnings = 0;
+            if (isWorkHours) {
+                // Calculate 20% compensation for live breakdown time ONLY during work hours
+                const today = new Date();
+                const year = today.getFullYear();
+                const month = today.getMonth();
+                const daysInMonth = new Date(year, month + 1, 0).getDate();
+                const dailySalary = monthly_salary / daysInMonth;
+                const secondRate = dailySalary / (7 * 60 * 60);
+                liveBreakdownEarnings = Math.floor(elapsedSeconds * secondRate * 0.2);
+            }
+
+            return {
+                seconds: storedSeconds + elapsedSeconds,
+                earnings: storedEarnings + liveBreakdownEarnings
+            };
+        }
+
+        return { seconds: storedSeconds, earnings: storedEarnings };
+    };
+
+    const breakdownStats = getLiveBreakdownStats();
 
     const handleImageUpload = (e) => {
         const file = e.target.files[0];
@@ -200,12 +333,38 @@ export default function DriverDashboard() {
                         }}>
                             <div className="flex-between">
                                 <div>
-                                    <div style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', marginBottom: '0.5rem' }}>Daromad</div>
-                                    <div style={{ fontSize: '2rem', fontWeight: '800', color: 'var(--accent-success)' }}>{formatCurrency(earned)}</div>
+                                    <div style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', marginBottom: '0.5rem' }}>
+                                        Oylik Sof Daromad (Jonli)
+                                    </div>
+                                    <div style={{ fontSize: '2rem', fontWeight: '800', color: 'var(--accent-success)' }}>
+                                        {formatCurrency(displayEarnings)}
+                                    </div>
+                                    {/* Detailed breakdown for today's contribution */}
+                                    <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', marginTop: '0.5rem', opacity: 0.8 }}>
+                                        <div>Bugun ishlangan (sof): {formatCurrency(earnings.today_net)}</div>
+                                        {earnings.today_penalties > 0 && (
+                                            <div style={{ color: 'var(--accent-danger)' }}>Bugungi jarima: -{formatCurrency(earnings.today_penalties)}</div>
+                                        )}
+                                    </div>
+                                    {/* Penalties delay labels */}
+                                    {(today_log?.late_seconds > 0 || today_log?.extra_lunch_seconds > 0) && (
+                                        <div style={{ fontSize: '0.75rem', color: 'var(--accent-danger)', marginTop: '0.8rem', padding: '4px 8px', background: 'rgba(239, 68, 68, 0.1)', borderRadius: '4px' }}>
+                                            {today_log?.late_seconds > 0 && (
+                                                <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                                    <Clock size={12} /> Kechikish: {Math.floor(today_log.late_seconds / 60)} min
+                                                </div>
+                                            )}
+                                            {today_log?.extra_lunch_seconds > 0 && (
+                                                <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginTop: '2px' }}>
+                                                    <Coffee size={12} /> Tushlik ortiq: {Math.floor(today_log.extra_lunch_seconds / 60)} min
+                                                </div>
+                                            )}
+                                        </div>
+                                    )}
                                 </div>
                                 <div style={{ textAlign: 'right' }}>
                                     <div style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', marginBottom: '0.5rem' }}>Vaqt</div>
-                                    <div style={{ fontSize: '1.5rem', fontWeight: '700', color: 'var(--text-primary)' }}>{formatTime(seconds)}</div>
+                                    <div style={{ fontSize: '1.5rem', fontWeight: '700', color: 'var(--text-primary)' }}>{formatTime(displaySeconds)}</div>
                                 </div>
                             </div>
                             <div style={{
@@ -235,13 +394,13 @@ export default function DriverDashboard() {
                                     <div>
                                         <div style={{ fontSize: '0.875rem', color: 'var(--text-secondary)' }}>Buzilgan vaqt:</div>
                                         <div style={{ fontSize: '1.25rem', fontWeight: '700', color: 'var(--text-primary)' }}>
-                                            {formatTime(user.today_log.total_broken_seconds)}
+                                            {formatTime(breakdownStats.seconds)}
                                         </div>
                                     </div>
                                     <div style={{ marginLeft: 'auto', textAlign: 'right' }}>
                                         <div style={{ fontSize: '0.875rem', color: 'var(--text-secondary)' }}>Kompensatsiya (20%):</div>
                                         <div style={{ fontSize: '1.25rem', fontWeight: '700', color: '#F87171' }}>
-                                            {formatCurrency(user.today_log.total_broken_earnings)}
+                                            {formatCurrency(breakdownStats.earnings)}
                                         </div>
                                     </div>
                                 </div>
@@ -268,174 +427,218 @@ export default function DriverDashboard() {
                             </div>
                         )}
 
-                        {/* Control Panel */}
-                        {status === 'idle' && (() => {
-                            const now = new Date();
-                            const currentHour = now.getHours();
-                            const canStart = user.overtime_allowed || (currentHour >= 8 && currentHour < 18);
-                            const isTooEarly = currentHour < 8;
-                            const isTooLate = currentHour >= 18;
+                        {/* Confirmation Screen */}
+                        {isConfirmingEnd ? (
+                            <div className="card text-center fade-in" style={{
+                                padding: '2rem',
+                                border: '2px solid var(--accent-danger)',
+                                background: 'linear-gradient(135deg, rgba(239, 68, 68, 0.1) 0%, rgba(239, 68, 68, 0.05) 100%)'
+                            }}>
+                                <div style={{ fontSize: '3rem', marginBottom: '1rem' }}>⚠️</div>
+                                <h3 className="text-xl font-bold mb-2">Ishni yakunlash</h3>
+                                <p style={{ color: 'var(--text-secondary)', marginBottom: '1.5rem', fontSize: '0.9rem' }}>
+                                    Bugungi ish kunini butkul yakunlashni tasdiqlaysizmi?
+                                </p>
 
-                            return (
-                                <div className="card text-center" style={{ padding: '2rem' }}>
-                                    <h3 className="mb-4 font-bold">Ishni boshlaysizmi?</h3>
+                                <div style={{
+                                    padding: '1.5rem',
+                                    background: 'rgba(0,0,0,0.2)',
+                                    borderRadius: '12px',
+                                    marginBottom: '1.5rem'
+                                }}>
+                                    <div style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', marginBottom: '0.5rem' }}>Bugungi daromad (taxminiy):</div>
+                                    <div style={{ fontSize: '1.75rem', fontWeight: '800', color: 'var(--accent-success)' }}>
+                                        {formatCurrency(earnings.today_net)}
+                                    </div>
+                                    <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: '0.5rem' }}>
+                                        * Jarimalar va kechikishlar hisoblangan
+                                    </div>
+                                </div>
 
-                                    {!canStart && isTooEarly && (
-                                        <div style={{
-                                            background: '#FEF3C7',
-                                            color: '#92400E',
-                                            padding: '1rem',
-                                            borderRadius: '8px',
-                                            marginBottom: '1rem',
-                                            fontSize: '0.9rem'
-                                        }}>
-                                            ⏰ Ish vaqti: 8:00 dan boshlanadi
-                                        </div>
-                                    )}
-
-                                    {!canStart && isTooLate && (
-                                        <div style={{
-                                            background: '#FEE2E2',
-                                            color: '#991B1B',
-                                            padding: '1rem',
-                                            borderRadius: '8px',
-                                            marginBottom: '1rem',
-                                            fontSize: '0.9rem'
-                                        }}>
-                                            ⏰ Ish vaqti tugadi (18:00)
-                                        </div>
-                                    )}
-
-                                    {user.overtime_allowed && (
-                                        <div style={{
-                                            background: '#DBEAFE',
-                                            color: '#1E40AF',
-                                            padding: '0.75rem',
-                                            borderRadius: '8px',
-                                            marginBottom: '1rem',
-                                            fontSize: '0.85rem'
-                                        }}>
-                                            ✓ Overtime ruxsati faol
-                                        </div>
-                                    )}
-
+                                <div className="flex-col gap-3">
                                     <button
-                                        onClick={startSession}
-                                        disabled={!canStart}
+                                        onClick={() => {
+                                            endDay();
+                                            setIsConfirmingEnd(false);
+                                        }}
                                         className="btn btn-primary"
                                         style={{
                                             width: '100%',
-                                            padding: '1.25rem',
-                                            fontSize: '1.2rem',
-                                            opacity: canStart ? 1 : 0.5,
-                                            cursor: canStart ? 'pointer' : 'not-allowed'
+                                            padding: '1.1rem',
+                                            background: '#EF4444',
+                                            border: 'none',
+                                            fontWeight: '700',
+                                            boxShadow: '0 4px 12px rgba(239, 68, 68, 0.3)'
                                         }}
                                     >
-                                        <Play className="mr-2" /> Boshladim
+                                        ✅ TASDIQLASH (YAKUNLASH)
+                                    </button>
+                                    <button
+                                        onClick={() => setIsConfirmingEnd(false)}
+                                        className="btn btn-outline"
+                                        style={{ width: '100%', padding: '1rem', fontWeight: '600' }}
+                                    >
+                                        ❌ Bekor qilish
                                     </button>
                                 </div>
-                            );
-                        })()}
+                            </div>
+                        ) : (
+                            <>
+                                {status === 'idle' && (
+                                    (() => {
+                                        const now = new Date();
+                                        const hour = now.getHours();
+                                        const canStart = hour >= 4 && hour < 18;
+                                        const isTooLate = hour >= 18;
 
-                        {(status === 'working' || status === 'loading') && (
-                            <div className="flex-col gap-4">
-                                <div className="card flex-center flex-col" style={{ padding: '1.5rem', border: '2px solid var(--primary)' }}>
-                                    {status === 'loading' ? (
-                                        <div className="text-blue-500 font-bold flex flex-col items-center gap-2">
-                                            <Truck size={48} className="animate-bounce" />
-                                            <span>YUK ORTYAPMAN...</span>
+                                        return (
+                                            <div className="card text-center" style={{ padding: '2rem' }}>
+                                                <div style={{ fontSize: '3.5rem', marginBottom: '1.5rem' }}>🚚</div>
+                                                <h3 className="text-xl font-bold mb-2" style={{ color: 'var(--text-primary)' }}>Xush kelibsiz!</h3>
+                                                <p style={{ color: 'var(--text-secondary)', marginBottom: '2rem' }}>
+                                                    Bugungi ishni boshlash uchun pastdagi tugmani bosing.
+                                                </p>
+
+                                                {!canStart && isTooLate && (
+                                                    <div style={{
+                                                        background: '#FEE2E2',
+                                                        color: '#991B1B',
+                                                        padding: '1rem',
+                                                        borderRadius: '8px',
+                                                        marginBottom: '1rem',
+                                                        fontSize: '0.9rem'
+                                                    }}>
+                                                        ⏰ Ish vaqti tugadi (18:00)
+                                                    </div>
+                                                )}
+
+                                                <button
+                                                    onClick={startSession}
+                                                    disabled={!canStart}
+                                                    className="btn btn-primary"
+                                                    style={{
+                                                        width: '100%',
+                                                        padding: '1.25rem',
+                                                        fontSize: '1.2rem',
+                                                        opacity: canStart ? 1 : 0.5,
+                                                        cursor: canStart ? 'pointer' : 'not-allowed'
+                                                    }}
+                                                >
+                                                    <Play className="mr-2" /> Boshladim
+                                                </button>
+                                            </div>
+                                        );
+                                    })()
+                                )}
+
+                                {(status === 'working' || status === 'loading') && (
+                                    <div className="flex-col gap-4">
+                                        <div className="card flex-center flex-col" style={{ padding: '1.5rem', border: '2px solid var(--primary)' }}>
+                                            {status === 'loading' ? (
+                                                <div className="text-blue-500 font-bold flex flex-col items-center gap-2">
+                                                    <Truck size={48} className="animate-bounce" />
+                                                    <span>YUK ORTYAPMAN...</span>
+                                                </div>
+                                            ) : (
+                                                <div className="text-green-500 font-bold flex flex-col items-center gap-2">
+                                                    <Play size={48} />
+                                                    <span>ISH DAVOM ETMOQDA</span>
+                                                </div>
+                                            )}
                                         </div>
-                                    ) : (
-                                        <div className="text-green-500 font-bold flex flex-col items-center gap-2">
-                                            <Play size={48} />
-                                            <span>ISH DAVOM ETMOQDA</span>
+
+                                        <div className="flex-col gap-3">
+                                            {status === 'working' ? (
+                                                <button onClick={startLoading} className="btn" style={{ padding: '1.25rem', background: '#3B82F6', color: 'white', fontSize: '1.1rem' }}>
+                                                    <Truck className="mr-2" /> Yuk ortyapman
+                                                </button>
+                                            ) : (
+                                                <button onClick={stopLoading} className="btn" style={{ padding: '1.25rem', background: '#10B981', color: 'white', fontSize: '1.1rem' }}>
+                                                    <ClipboardList className="mr-2" /> Yuk ortish tugadi
+                                                </button>
+                                            )}
+                                            <button onClick={pauseWork} className="btn" style={{ padding: '1.25rem', background: '#F59E0B', color: 'white', fontSize: '1.1rem' }}>
+                                                <Coffee className="mr-2" /> Abet (Tanaffus)
+                                            </button>
+
+                                            {/* MASHINA BUZILDI BUTTON */}
+                                            {status === 'working' && (
+                                                <button
+                                                    onClick={() => { if (confirm('Mashina buzilganini tasdiqlaysizmi? Sizga 20% maosh yoziladi.')) reportBreakdown(); }}
+                                                    className="btn"
+                                                    style={{ padding: '1.25rem', background: 'linear-gradient(135deg, #ef4444 0%, #dc2626 100%)', color: 'white', fontSize: '1.1rem' }}
+                                                >
+                                                    <Wrench className="mr-2" /> Mashina Buzildi !
+                                                </button>
+                                            )}
                                         </div>
-                                    )}
-                                </div>
+                                    </div>
+                                )}
 
-                                <div className="flex-col gap-3">
-                                    {status === 'working' ? (
-                                        <button onClick={startLoading} className="btn" style={{ padding: '1.25rem', background: '#3B82F6', color: 'white', fontSize: '1.1rem' }}>
-                                            <Truck className="mr-2" /> Yuk ortyapman
-                                        </button>
-                                    ) : (
-                                        <button onClick={stopLoading} className="btn" style={{ padding: '1.25rem', background: '#10B981', color: 'white', fontSize: '1.1rem' }}>
-                                            <ClipboardList className="mr-2" /> Yuk ortish tugadi
-                                        </button>
-                                    )}
-                                    <button onClick={pauseWork} className="btn" style={{ padding: '1.25rem', background: '#F59E0B', color: 'white', fontSize: '1.1rem' }}>
-                                        <Coffee className="mr-2" /> Abet (Tanaffus)
-                                    </button>
-
-                                    {/* MASHINA BUZILDI BUTTON */}
-                                    {status === 'working' && (
+                                {status === 'broken' && (
+                                    <div className="card text-center" style={{
+                                        padding: '2rem',
+                                        background: 'rgba(239, 68, 68, 0.1)',
+                                        borderColor: '#EF4444',
+                                        boxShadow: '0 0 20px rgba(239, 68, 68, 0.2)'
+                                    }}>
+                                        <Wrench size={48} className="text-danger mb-3 animate-pulse" />
+                                        <h3 className="mb-2 font-bold text-danger" style={{ fontSize: '1.5rem' }}>MASHINA BUZILGAN</h3>
+                                        <p style={{ color: 'var(--text-secondary)', marginBottom: '1.5rem' }}>
+                                            Hozirgi vaqtda sizga 20% kompensatsiya hisoblanmoqda.
+                                        </p>
+                                        <div style={{ fontSize: '1.25rem', fontWeight: 'bold', marginBottom: '1.5rem', color: 'var(--text-primary)' }}>
+                                            {formatTime(Date.now() / 1000 - (user.current_breakdown_start ? user.current_breakdown_start / 1000 : Date.now() / 1000))}
+                                        </div>
                                         <button
-                                            onClick={() => { if (confirm('Mashina buzilganini tasdiqlaysizmi? Sizga 20% maosh yoziladi.')) reportBreakdown(); }}
-                                            className="btn"
-                                            style={{ padding: '1.25rem', background: 'linear-gradient(135deg, #ef4444 0%, #dc2626 100%)', color: 'white', fontSize: '1.1rem' }}
+                                            onClick={resolveBreakdown}
+                                            className="btn btn-primary"
+                                            style={{ width: '100%', padding: '1.25rem', background: '#10B981', border: 'none' }}
                                         >
-                                            <Wrench className="mr-2" /> Mashina Buzildi !
+                                            <CheckCircle className="mr-2" /> Mashina Tuzatildi
                                         </button>
-                                    )}
-                                </div>
+                                    </div>
+                                )}
 
-                                <button onClick={() => { if (confirm('Ish kunini yakunlaysizmi?')) endDay(); }} className="btn btn-outline" style={{ padding: '1rem', marginTop: '1rem', color: '#EF4444', borderColor: '#EF4444' }}>
-                                    <Square size={20} className="mr-2" /> Ish Kunini Yakunlash
-                                </button>
-                            </div>
-                        )}
+                                {status === 'paused' && (
+                                    <div className="card text-center" style={{ padding: '2rem' }}>
+                                        <Coffee size={48} className="text-warning mb-3" />
+                                        <h3 className="mb-4 font-bold">Tanaffusdasiz</h3>
+                                        <button onClick={startSession} className="btn btn-primary" style={{ width: '100%', padding: '1.25rem' }}>
+                                            <Play className="mr-2" /> Ishni Davom Ettirish
+                                        </button>
+                                    </div>
+                                )}
 
-                        {status === 'broken' && (
-                            <div className="card text-center" style={{
-                                padding: '2rem',
-                                background: 'rgba(239, 68, 68, 0.1)',
-                                borderColor: '#EF4444',
-                                boxShadow: '0 0 20px rgba(239, 68, 68, 0.2)'
-                            }}>
-                                <Wrench size={48} className="text-danger mb-3 animate-pulse" />
-                                <h3 className="mb-2 font-bold text-danger" style={{ fontSize: '1.5rem' }}>MASHINA BUZILGAN</h3>
-                                <p style={{ color: 'var(--text-secondary)', marginBottom: '1.5rem' }}>
-                                    Hozirgi vaqtda sizga 20% kompensatsiya hisoblanmoqda.
-                                </p>
-                                <div style={{ fontSize: '1.25rem', fontWeight: 'bold', marginBottom: '1.5rem', color: 'var(--text-primary)' }}>
-                                    {formatTime(Date.now() / 1000 - (user.current_breakdown_start ? user.current_breakdown_start / 1000 : Date.now() / 1000))}
-                                </div>
-                                <button
-                                    onClick={resolveBreakdown}
-                                    className="btn btn-primary"
-                                    style={{ width: '100%', padding: '1.25rem', background: '#10B981', border: 'none' }}
-                                >
-                                    <CheckCircle className="mr-2" /> Mashina Tuzatildi
-                                </button>
-                            </div>
-                        )}
+                                {status === 'finished' && (
+                                    <div className="card text-center" style={{ padding: '2rem' }}>
+                                        <div style={{ fontSize: '3rem' }}>✅</div>
+                                        <h3 className="text-xl font-bold mb-2">Bugun Ish Tugadi</h3>
+                                        <div style={{ fontSize: '2rem', fontWeight: 'bold' }} className="text-primary">{formatCurrency(earned)}</div>
+                                        <p className="text-light text-sm mb-6">Jami daromad</p>
 
-                        {status === 'paused' && (
-                            <div className="card text-center" style={{ padding: '2rem' }}>
-                                <Coffee size={48} className="text-warning mb-3" />
-                                <h3 className="mb-4 font-bold">Tanaffusdasiz</h3>
-                                <button onClick={startSession} className="btn btn-primary" style={{ width: '100%', padding: '1.25rem' }}>
-                                    <Play className="mr-2" /> Ishni Davom Ettirish
-                                </button>
-                            </div>
-                        )}
+                                        <div className="flex-col gap-3">
+                                            <button onClick={resumeDay} className="btn btn-primary" style={{ width: '100%', padding: '1rem' }}>
+                                                <Play className="mr-2" /> Davom ettirish (Xato bosdim)
+                                            </button>
+                                            <button onClick={() => { logout(); navigate('/login'); }} className="btn btn-outline" style={{ width: '100%', padding: '1rem' }}>
+                                                <LogOut className="mr-2" /> Tizimdan chiqish
+                                            </button>
+                                        </div>
+                                    </div>
+                                )}
 
-                        {status === 'finished' && (
-                            <div className="card text-center" style={{ padding: '2rem' }}>
-                                <div style={{ fontSize: '3rem' }}>✅</div>
-                                <h3 className="text-xl font-bold mb-2">Bugun Ish Tugadi</h3>
-                                <div style={{ fontSize: '2rem', fontWeight: 'bold' }} className="text-primary">{formatCurrency(earned)}</div>
-                                <p className="text-light text-sm mb-6">Jami daromad</p>
-
-                                <div className="flex-col gap-3">
-                                    <button onClick={resumeDay} className="btn btn-primary" style={{ width: '100%', padding: '1rem' }}>
-                                        <Play className="mr-2" /> Davom ettirish (Xato bosdim)
+                                {/* Common End Day Button for all active states */}
+                                {['working', 'loading', 'broken', 'paused'].includes(status) && (
+                                    <button
+                                        onClick={() => setIsConfirmingEnd(true)}
+                                        className="btn btn-outline"
+                                        style={{ padding: '1rem', marginTop: '1rem', color: '#EF4444', borderColor: '#EF4444' }}
+                                    >
+                                        <Square size={20} className="mr-2" /> Ish Kunini Yakunlash
                                     </button>
-                                    <button onClick={() => { logout(); navigate('/login'); }} className="btn btn-outline" style={{ width: '100%', padding: '1rem' }}>
-                                        <LogOut className="mr-2" /> Tizimdan chiqish
-                                    </button>
-                                </div>
-                            </div>
+                                )}
+                            </>
                         )}
                     </div>
                 )}

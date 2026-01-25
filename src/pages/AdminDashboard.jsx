@@ -57,6 +57,44 @@ const getLiveNightWorkDuration = (driver) => {
     return storedNightSeconds;
 };
 
+// Calculate live breakdown duration and compensation
+const getLiveBreakdown = (driver) => {
+    if (!driver) return { seconds: 0, earnings: 0 };
+
+    // Get stored breakdown data
+    const storedSeconds = driver.today_log?.total_broken_seconds || 0;
+    const storedEarnings = driver.today_log?.total_broken_earnings || 0;
+
+    // If driver is currently in broken status, add live elapsed time
+    if (driver.status === 'broken' && driver.current_breakdown_start) {
+        const elapsedMs = Date.now() - driver.current_breakdown_start;
+        const elapsedSeconds = Math.floor(elapsedMs / 1000);
+
+        // CRITICAL: Only calculate compensation if currently within work hours (8:00-18:00)
+        const currentHour = new Date().getHours();
+        const isWorkHours = currentHour >= 8 && currentHour < 18;
+
+        let liveBreakdownEarnings = 0;
+        if (isWorkHours) {
+            // Calculate 20% compensation for live breakdown time ONLY during work hours
+            const today = new Date();
+            const year = today.getFullYear();
+            const month = today.getMonth();
+            const daysInMonth = new Date(year, month + 1, 0).getDate();
+            const dailySalary = (driver.monthly_salary || 5000000) / daysInMonth;
+            const secondRate = dailySalary / (7 * 60 * 60);
+            liveBreakdownEarnings = Math.floor(elapsedSeconds * secondRate * 0.2);
+        }
+
+        return {
+            seconds: storedSeconds + elapsedSeconds,
+            earnings: storedEarnings + liveBreakdownEarnings
+        };
+    }
+
+    return { seconds: storedSeconds, earnings: storedEarnings };
+};
+
 // Calculate live earnings for active sessions
 const getLiveEarnings = (driver, settings) => {
     if (!driver) return 0;
@@ -106,6 +144,7 @@ export default function AdminDashboard() {
     const [editingUser, setEditingUser] = useState(null);
     const [searchTerm, setSearchTerm] = useState('');
     const [db, setDb] = useState(StorageService.getDB());
+    const [editingSalary, setEditingSalary] = useState({}); // Track editing state per driver
     const [settings, setSettings] = useState(StorageService.getSettings());
 
     // Fix Leaflet Marker Icon
@@ -492,15 +531,119 @@ export default function AdminDashboard() {
                                                 <Wrench size={18} className="text-red-500" />
                                                 <div>
                                                     <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>Buzilishlar</div>
-                                                    <div style={{ fontWeight: '700', color: '#F87171' }}>{formatTime(d.today_log.total_broken_seconds)}</div>
+                                                    <div style={{ fontWeight: '700', color: '#F87171' }}>{formatTime(getLiveBreakdown(d).seconds)}</div>
                                                 </div>
                                             </div>
                                             <div style={{ textAlign: 'right' }}>
                                                 <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>Kompensatsiya</div>
-                                                <div style={{ fontWeight: '700', color: '#F87171' }}>{formatCurrency(d.today_log.total_broken_earnings)}</div>
+                                                <div style={{ fontWeight: '700', color: '#F87171' }}>{formatCurrency(getLiveBreakdown(d).earnings)}</div>
                                             </div>
                                         </div>
                                     )}
+
+
+                                    {/* Monthly Salary Input - Dark Glass */}
+                                    <div style={{
+                                        background: 'linear-gradient(135deg, rgba(99, 102, 241, 0.2) 0%, rgba(79, 70, 229, 0.1) 100%)',
+                                        backdropFilter: 'blur(8px)',
+                                        padding: '1rem',
+                                        borderRadius: '12px',
+                                        border: '1px solid rgba(99, 102, 241, 0.4)',
+                                        marginBottom: '1rem'
+                                    }}>
+                                        <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginBottom: '0.5rem' }}>
+                                            💰 Oylik Maosh
+                                        </div>
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                                            <input
+                                                type="text"
+                                                inputMode="numeric"
+                                                pattern="[0-9]*"
+                                                value={editingSalary[d.id] !== undefined ? editingSalary[d.id] : (d.monthly_salary || 5000000)}
+                                                onChange={(e) => {
+                                                    const value = e.target.value.replace(/\D/g, ''); // Only numbers
+                                                    setEditingSalary({ ...editingSalary, [d.id]: value });
+                                                }}
+                                                onBlur={(e) => {
+                                                    const value = e.target.value.replace(/\D/g, '');
+                                                    const newSalary = Number(value);
+                                                    if (newSalary > 0) {
+                                                        StorageService.updateUser(d.id, { monthly_salary: newSalary });
+                                                        setDb(StorageService.getDB());
+                                                        setEditingSalary({ ...editingSalary, [d.id]: undefined });
+                                                    } else {
+                                                        // Reset to original value if invalid
+                                                        setEditingSalary({ ...editingSalary, [d.id]: undefined });
+                                                    }
+                                                }}
+                                                placeholder="Oylik maoshni kiriting"
+                                                style={{
+                                                    flex: 1,
+                                                    padding: '0.75rem',
+                                                    borderRadius: '8px',
+                                                    border: '2px solid rgba(99, 102, 241, 0.4)',
+                                                    background: 'rgba(30, 41, 59, 0.5)',
+                                                    color: 'var(--text-primary)',
+                                                    fontSize: '1rem',
+                                                    fontWeight: '700',
+                                                    outline: 'none',
+                                                    cursor: 'text',
+                                                    transition: 'all 0.2s ease'
+                                                }}
+                                                onFocus={(e) => {
+                                                    e.target.style.border = '2px solid rgba(99, 102, 241, 0.8)';
+                                                    e.target.style.background = 'rgba(30, 41, 59, 0.8)';
+                                                }}
+                                                onBlur={(e) => {
+                                                    e.target.style.border = '2px solid rgba(99, 102, 241, 0.4)';
+                                                    e.target.style.background = 'rgba(30, 41, 59, 0.5)';
+                                                }}
+                                            />
+                                            <span style={{ fontSize: '0.85rem', fontWeight: '600', color: 'var(--text-secondary)', minWidth: '35px' }}>UZS</span>
+                                        </div>
+                                        <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)', marginTop: '0.5rem' }}>
+                                            Kunlik: {formatCurrency(Math.floor((d.monthly_salary || 5000000) / new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate()))}
+                                        </div>
+                                        {editingSalary[d.id] !== undefined && (
+                                            <button
+                                                onClick={() => {
+                                                    const value = String(editingSalary[d.id]).replace(/\D/g, '');
+                                                    const newSalary = Number(value);
+                                                    if (newSalary > 0) {
+                                                        StorageService.updateUser(d.id, { monthly_salary: newSalary });
+                                                        setDb(StorageService.getDB());
+                                                        setEditingSalary({ ...editingSalary, [d.id]: undefined });
+                                                    } else {
+                                                        alert('Maosh 0 dan katta bo\'lishi kerak!');
+                                                    }
+                                                }}
+                                                style={{
+                                                    width: '100%',
+                                                    marginTop: '0.75rem',
+                                                    padding: '0.75rem',
+                                                    borderRadius: '8px',
+                                                    border: 'none',
+                                                    background: 'linear-gradient(135deg, #10B981 0%, #059669 100%)',
+                                                    color: 'white',
+                                                    fontSize: '0.9rem',
+                                                    fontWeight: '700',
+                                                    cursor: 'pointer',
+                                                    transition: 'all 0.2s ease',
+                                                    boxShadow: '0 4px 12px rgba(16, 185, 129, 0.3)'
+                                                }}
+                                                onMouseEnter={(e) => {
+                                                    e.target.style.transform = 'translateY(-2px)';
+                                                    e.target.style.boxShadow = '0 6px 16px rgba(16, 185, 129, 0.4)';
+                                                }}
+                                                onMouseLeave={(e) => {
+                                                    e.target.style.transform = 'translateY(0)';
+                                                    e.target.style.boxShadow = '0 4px 12px rgba(16, 185, 129, 0.3)';
+                                                }}
+                                            >
+                                                ✓ O'zgarishni Saqlash
+                                            </button>
+                                        )}
+                                    </div>
 
 
                                     {/* Day and Night Work Display - Dark Glass */}
@@ -774,25 +917,56 @@ export default function AdminDashboard() {
                                             </table>
                                         </div>
 
-                                        {/* Salary Adjustments */}
+                                        {/* Salary Adjustments - Enhanced Design */}
                                         {d.salary_adjustments && d.salary_adjustments.length > 0 && (
-                                            <div style={{ marginTop: '1rem' }}>
-                                                <div style={{ fontSize: '0.85rem', fontWeight: 'bold', marginBottom: '0.5rem', color: '#666' }}>
-                                                    Bonus/Jarima Tarixi:
+                                            <div style={{
+                                                marginTop: '1.5rem',
+                                                background: 'linear-gradient(135deg, rgba(99, 102, 241, 0.1) 0%, rgba(139, 92, 246, 0.05) 100%)',
+                                                backdropFilter: 'blur(8px)',
+                                                padding: '1rem',
+                                                borderRadius: '12px',
+                                                border: '1px solid rgba(99, 102, 241, 0.2)'
+                                            }}>
+                                                <div style={{
+                                                    fontSize: '0.9rem',
+                                                    fontWeight: '700',
+                                                    marginBottom: '0.75rem',
+                                                    color: 'var(--text-primary)',
+                                                    display: 'flex',
+                                                    alignItems: 'center',
+                                                    gap: '0.5rem'
+                                                }}>
+                                                    💰 Bonus/Jarima Tarixi
                                                 </div>
                                                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
                                                     {d.salary_adjustments.slice(-5).reverse().map((adj, i) => (
                                                         <div key={i} style={{
                                                             display: 'flex',
                                                             justifyContent: 'space-between',
-                                                            padding: '0.5rem',
-                                                            background: adj.type === 'add' ? '#F0FDF4' : '#FEF2F2',
-                                                            borderRadius: '4px',
-                                                            fontSize: '0.75rem'
+                                                            alignItems: 'center',
+                                                            padding: '0.75rem',
+                                                            background: adj.type === 'add'
+                                                                ? 'linear-gradient(135deg, rgba(16, 185, 129, 0.15) 0%, rgba(5, 150, 105, 0.1) 100%)'
+                                                                : 'linear-gradient(135deg, rgba(239, 68, 68, 0.15) 0%, rgba(220, 38, 38, 0.1) 100%)',
+                                                            backdropFilter: 'blur(8px)',
+                                                            borderRadius: '8px',
+                                                            border: adj.type === 'add'
+                                                                ? '1px solid rgba(16, 185, 129, 0.3)'
+                                                                : '1px solid rgba(239, 68, 68, 0.3)',
+                                                            fontSize: '0.8rem',
+                                                            transition: 'all 0.2s ease'
                                                         }}>
-                                                            <span>{adj.reason}</span>
+                                                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                                                                <span style={{ fontSize: '1.2rem' }}>
+                                                                    {adj.type === 'add' ? '✅' : '❌'}
+                                                                </span>
+                                                                <span style={{ color: 'var(--text-primary)', fontWeight: '500' }}>
+                                                                    {adj.reason}
+                                                                </span>
+                                                            </div>
                                                             <span style={{
-                                                                fontWeight: 'bold',
+                                                                fontWeight: '700',
+                                                                fontSize: '0.9rem',
                                                                 color: adj.type === 'add' ? '#10B981' : '#EF4444'
                                                             }}>
                                                                 {adj.type === 'add' ? '+' : '-'}{formatCurrency(adj.amount)}
