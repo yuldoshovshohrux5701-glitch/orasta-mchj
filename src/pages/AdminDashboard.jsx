@@ -74,17 +74,7 @@ const getLiveBreakdown = (driver) => {
         const currentHour = new Date().getHours();
         const isWorkHours = currentHour >= 8 && currentHour < 18;
 
-        let liveBreakdownEarnings = 0;
-        if (isWorkHours) {
-            // Calculate 20% compensation for live breakdown time ONLY during work hours
-            const today = new Date();
-            const year = today.getFullYear();
-            const month = today.getMonth();
-            const daysInMonth = new Date(year, month + 1, 0).getDate();
-            const dailySalary = (driver.monthly_salary || 5000000) / daysInMonth;
-            const secondRate = dailySalary / (7 * 60 * 60);
-            liveBreakdownEarnings = Math.floor(elapsedSeconds * secondRate * 0.2);
-        }
+        let liveBreakdownEarnings = 0; // Breakdown compensation is now 0% as per user request
 
         return {
             seconds: storedSeconds + elapsedSeconds,
@@ -457,7 +447,7 @@ export default function AdminDashboard() {
                                 const pin = prompt("PIN:");
                                 if (name && phone && pin) {
                                     StorageService.registerUser({ name, phone, pin });
-                                    window.location.reload();
+                                    setDb(StorageService.getDB());
                                 }
                             }}>
                                 <UserPlus size={18} className="mr-2" /> Qo'shish
@@ -593,10 +583,6 @@ export default function AdminDashboard() {
                                                 onFocus={(e) => {
                                                     e.target.style.border = '2px solid rgba(99, 102, 241, 0.8)';
                                                     e.target.style.background = 'rgba(30, 41, 59, 0.8)';
-                                                }}
-                                                onBlur={(e) => {
-                                                    e.target.style.border = '2px solid rgba(99, 102, 241, 0.4)';
-                                                    e.target.style.background = 'rgba(30, 41, 59, 0.5)';
                                                 }}
                                             />
                                             <span style={{ fontSize: '0.85rem', fontWeight: '600', color: 'var(--text-secondary)', minWidth: '35px' }}>UZS</span>
@@ -750,15 +736,6 @@ export default function AdminDashboard() {
                                     </div>
 
                                     <div style={{ display: 'flex', gap: '8px' }}>
-                                        <button className="btn btn-outline" style={{ flex: 1, fontSize: '0.7rem' }} onClick={() => {
-                                            const newSalary = prompt("Yangi baza oylik:", d.salary_base || 3000000);
-                                            if (newSalary) {
-                                                StorageService.updateUser(d.id, { salary_base: Number(newSalary) });
-                                                window.location.reload();
-                                            }
-                                        }}>
-                                            Oylikni tahrirlash
-                                        </button>
                                         <button className="btn btn-outline" style={{ flex: 1, fontSize: '0.7rem', color: d.status === 'broken' ? '#10B981' : '#F59E0B', borderColor: d.status === 'broken' ? '#10B981' : '#F59E0B' }} onClick={() => {
                                             if (d.status === 'broken') {
                                                 if (confirm("Mashina tuzatildimi? Holatni 'working'ga o'tkazasizmi?")) {
@@ -767,13 +744,7 @@ export default function AdminDashboard() {
                                                     const end = Date.now();
                                                     const duration = Math.floor((end - start) / 1000);
 
-                                                    // Dynamic salary calculation
-                                                    const now = new Date();
-                                                    const todayStr = now.toISOString().split('T')[0];
-                                                    const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
-                                                    const dailySalary = d.salary_base / daysInMonth;
-                                                    const secondRate = dailySalary / (8 * 3600);
-                                                    const breakdownEarnings = duration * (secondRate * 0.2);
+                                                    const breakdownEarnings = 0; // Compensation removed as per user request
 
                                                     // Ensure today_log is for TODAY
                                                     let todayLog = d.today_log || {};
@@ -810,7 +781,7 @@ export default function AdminDashboard() {
                                                         work_history: userRef.work_history,
                                                         current_session: { start: Date.now(), type: 'work', last_sync: Date.now() }
                                                     });
-                                                    window.location.reload();
+                                                    setDb(StorageService.getDB());
                                                 }
                                             } else {
                                                 if (confirm("Admin sifatida mashinani BUZUQ deb belgilaysizmi?")) {
@@ -819,7 +790,7 @@ export default function AdminDashboard() {
                                                         current_breakdown_start: Date.now(),
                                                         current_session: { start: Date.now(), type: 'broken', last_sync: Date.now() }
                                                     });
-                                                    window.location.reload();
+                                                    setDb(StorageService.getDB());
                                                 }
                                             }
                                         }}>
@@ -831,7 +802,7 @@ export default function AdminDashboard() {
                                             if (amount && reason) {
                                                 const type = Number(amount) > 0 ? 'add' : 'subtract';
                                                 StorageService.addSalaryAdjustment(d.id, type, Math.abs(Number(amount)), reason);
-                                                window.location.reload();
+                                                setDb(StorageService.getDB());
                                             }
                                         }}>
                                             Bonus/Jarima
@@ -839,7 +810,7 @@ export default function AdminDashboard() {
                                         <button className="btn btn-outline" style={{ padding: '8px', color: '#EF4444' }} onClick={() => {
                                             if (confirm(`${d.name}ni o'chirmoqchimisiz?`)) {
                                                 StorageService.deleteUser(d.id);
-                                                window.location.reload();
+                                                setDb(StorageService.getDB());
                                             }
                                         }}>
                                             <Trash2 size={16} />

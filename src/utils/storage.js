@@ -56,7 +56,7 @@ const getTodayStr = () => {
 const getSecondRate = (monthly_salary, year, month) => {
     const daysInMonth = new Date(year, month + 1, 0).getDate(); // 28-31
     const dailySalary = monthly_salary / daysInMonth;
-    const hourlySalary = dailySalary / 7; // 7 hours work (excluding 1h lunch)
+    const hourlySalary = dailySalary / 8; // 8-hour workday (standard)
     const minuteSalary = hourlySalary / 60;
     const secondSalary = minuteSalary / 60;
 
@@ -73,10 +73,32 @@ const getSecondRate = (monthly_salary, year, month) => {
  * @param {Date|number} actual_start - Actual arrival timestamp
  * @returns {number} - Late seconds (0 if on time)
  */
-const checkLateArrival = (actual_start) => {
+const checkLateArrival = (actual_start, registration_time = null) => {
     const arrival = new Date(actual_start);
+    const hour = arrival.getHours();
+
+    // If starting after 18:00, it's night shift, no late penalty for the day shift
+    if (hour >= 18) return 0;
+
+    // Standard expected start
     const expected = new Date(arrival);
     expected.setHours(8, 0, 0, 0); // 08:00:00
+
+    // ADJUSTMENT FOR NEW USERS:
+    // If user was registered TODAY and AFTER 08:00, use registration time as the baseline
+    if (registration_time) {
+        const reg = new Date(registration_time);
+        const arrivalDateStr = arrival.toISOString().split('T')[0];
+        const regDateStr = reg.toISOString().split('T')[0];
+
+        if (arrivalDateStr === regDateStr && reg > expected) {
+            // New baseline is the registration time
+            if (arrival > reg) {
+                return Math.floor((arrival - reg) / 1000);
+            }
+            return 0; // Arrived right after/at registration
+        }
+    }
 
     if (arrival > expected) {
         return Math.floor((arrival - expected) / 1000); // seconds
@@ -106,13 +128,13 @@ const checkLunchOvertime = (lunch_start, lunch_end) => {
 const calculateDailyEarnings = (driver, year, month) => {
     const rates = getSecondRate(driver.monthly_salary || 0, year, month);
 
-    // CRITICAL: If machine is broken, only 20% of daily salary
+    // CRITICAL: If machine is broken, earnings for that day are 0
     if (driver.today_log?.is_broken) {
-        return Math.floor(rates.daily * 0.2);
+        return 0;
     }
 
     // Normal calculation
-    const workSeconds = driver.today_log?.work_seconds || 0;
+    const workSeconds = driver.today_log?.total_seconds || 0;
     const lateSeconds = driver.today_log?.late_seconds || 0;
     const extraLunchSeconds = driver.today_log?.extra_lunch_seconds || 0;
 
@@ -128,6 +150,7 @@ const calculateDailyEarnings = (driver, year, month) => {
 
     return Math.max(0, Math.floor(earnings)); // Round down to whole UZS
 };
+
 export const StorageService = {
     // Initialize DB and Firebase Sync
     init: () => {
@@ -192,13 +215,10 @@ export const StorageService = {
             }
         }, (error) => {
             console.error('❌ Firebase Sync Error:', error);
-            // Fallback: If Firebase fails, allow the app to work with local data
-            // so the user isn't stuck forever. 
             triggerReady();
         });
 
         // 3. EMERGENCY TIMEOUT (Strong Action)
-        // If after 5s we are still "Connecting", force start with local data
         setTimeout(() => {
             if (!isInitializedFromFirebase) {
                 console.warn('⚠️ Sync Timeout (5s) - Moving to Local Mode');
@@ -210,11 +230,6 @@ export const StorageService = {
         const connectedRef = ref(db, ".info/connected");
         onValue(connectedRef, (snap) => {
             isCloudConnected = snap.val() === true;
-            if (isCloudConnected) {
-                console.log('✅ Firebase: Connected to Cloud');
-            } else {
-                console.warn('⚠️ Firebase: Disconnected / Offline Mode');
-            }
             window.dispatchEvent(new Event('db_sync'));
         });
     },
@@ -243,23 +258,25 @@ export const StorageService = {
         }
     },
 
-    saveDB: (dbData) => {
-        // Validation: Never save empty SMS credentials
-        if (dbData.settings) {
-            if (!dbData.settings.sms_email && DEFAULT_SETTINGS.sms_email) dbData.settings.sms_email = DEFAULT_SETTINGS.sms_email;
-            if (!dbData.settings.sms_password && DEFAULT_SETTINGS.sms_password) dbData.settings.sms_password = DEFAULT_SETTINGS.sms_password;
-        }
-
-        localStorage.setItem(DB_KEY, JSON.stringify(dbData));
-
-        // Push to Firebase ONLY if we've already synced at least once
-        // This prevents overwriting the remote DB with local defaults on first mount
+    // Save to local & Firebase (Granular)
+    saveDB: (dbState) => {
+        localStorage.setItem(DB_KEY, JSON.stringify(dbState));
         if (isInitializedFromFirebase) {
-            set(ref(db, 'app_data'), dbData).catch(e => console.error('🔴 DB Save Error:', e));
+            set(ref(db, `app_data/settings`), dbState.settings || {}).catch(e => console.error('🔴 Sync Error (Settings):', e));
         }
-
         window.dispatchEvent(new Event('storage'));
         window.dispatchEvent(new Event('db_sync'));
+    },
+
+    // Sync specific user only (Avoids overwriting other admins/drivers work)
+    syncUserToFirebase: (userId) => {
+        const dbState = StorageService.getDB();
+        const userIndex = dbState.users.findIndex(u => u.id === userId);
+        if (userIndex === -1 || !isInitializedFromFirebase) return;
+
+        const userData = dbState.users[userIndex];
+        set(ref(db, `app_data/users/${userIndex}`), userData)
+            .catch(e => console.error(`🔴 Sync Error (User ${userId}):`, e));
     },
 
     updateUser: (userId, updates) => {
@@ -270,12 +287,11 @@ export const StorageService = {
         const updatedUser = { ...dbState.users[userIndex], ...updates };
         dbState.users[userIndex] = updatedUser;
 
-        // Standard local save
         localStorage.setItem(DB_KEY, JSON.stringify(dbState));
 
-        // Granular Firebase Push (BETTER FOR PERFORMANCE & SYNC)
         if (isInitializedFromFirebase) {
-            update(ref(db, `app_data/users/${userIndex}`), updates).catch(e => console.error('🔴 User Update Error:', e));
+            update(ref(db, `app_data/users/${userIndex}`), updates)
+                .catch(e => console.error('🔴 User Update Error:', e));
         }
 
         window.dispatchEvent(new Event('storage'));
@@ -300,28 +316,54 @@ export const StorageService = {
             phone: phone,
             salary_base: 3000000,
             status: 'idle',
-            today_log: { date: getTodayStr(), total_earned: 0, total_seconds: 0, total_loads: 0 }
+            created_at: newId, // Storing registration timestamp
+            today_log: { date: getTodayStr(), total_earned: 0, total_seconds: 0, total_loads: 0, total_loading_seconds: 0 }
         };
 
         dbState.users.push(newUser);
-        StorageService.saveDB(dbState);
+        localStorage.setItem(DB_KEY, JSON.stringify(dbState));
+
+        if (isInitializedFromFirebase) {
+            set(ref(db, 'app_data/users'), dbState.users)
+                .catch(e => console.error('🔴 User Registration Error:', e));
+        }
+
+        window.dispatchEvent(new Event('storage'));
+        window.dispatchEvent(new Event('db_sync'));
         return newUser;
     },
 
     deleteUser: (userId) => {
         const dbState = StorageService.getDB();
         dbState.users = dbState.users.filter(u => u.id !== userId);
-        StorageService.saveDB(dbState);
+
+        localStorage.setItem(DB_KEY, JSON.stringify(dbState));
+
+        if (isInitializedFromFirebase) {
+            set(ref(db, 'app_data/users'), dbState.users)
+                .catch(e => console.error('🔴 User Deletion Error:', e));
+        }
+
+        window.dispatchEvent(new Event('storage'));
+        window.dispatchEvent(new Event('db_sync'));
     },
 
     updateSettings: (newSettings) => {
         const dbState = StorageService.getDB();
         dbState.settings = { ...dbState.settings, ...newSettings };
-        StorageService.saveDB(dbState);
+
+        localStorage.setItem(DB_KEY, JSON.stringify(dbState));
+
+        if (isInitializedFromFirebase) {
+            set(ref(db, 'app_data/settings'), dbState.settings)
+                .catch(e => console.error('🔴 Settings Sync Error:', e));
+        }
+
+        window.dispatchEvent(new Event('storage'));
+        window.dispatchEvent(new Event('db_sync'));
         return dbState.settings;
     },
 
-    // Log a completed session segment
     logSession: (userId, type, seconds, earned) => {
         const dbState = StorageService.getDB();
         const userIndex = dbState.users.findIndex(u => u.id === userId);
@@ -337,6 +379,7 @@ export const StorageService = {
                 finished_at: null,
                 total_earned: 0,
                 total_seconds: 0,
+                total_loading_seconds: 0,
                 total_loads: 0,
                 total_pause_seconds: 0,
                 night_work_seconds: 0,
@@ -348,9 +391,8 @@ export const StorageService = {
 
         user.today_log.total_earned += earned;
 
-        // Only count seconds for day work (when earning money)
-        if (type === 'working' && earned > 0) {
-            user.today_log.total_seconds += seconds;
+        if (['working', 'loading'].includes(type)) {
+            user.today_log.total_seconds = (user.today_log.total_seconds || 0) + seconds;
         } else if (type === 'broken') {
             user.today_log.total_broken_seconds = (user.today_log.total_broken_seconds || 0) + seconds;
             user.today_log.total_broken_earnings = (user.today_log.total_broken_earnings || 0) + earned;
@@ -384,7 +426,9 @@ export const StorageService = {
             }
         } else if (type === 'loading') {
             if (earned > 0) {
+                user.today_log.total_loading_seconds = (user.today_log.total_loading_seconds || 0) + seconds;
                 dayHistory.total_loading_seconds += seconds;
+                dayHistory.total_work_seconds += seconds;
                 dayHistory.total_earned += earned;
             }
         } else if (type === 'broken') {
@@ -395,7 +439,11 @@ export const StorageService = {
             dayHistory.total_break_seconds += seconds;
         }
 
-        StorageService.saveDB(dbState);
+        localStorage.setItem(DB_KEY, JSON.stringify(dbState));
+        StorageService.syncUserToFirebase(userId);
+
+        window.dispatchEvent(new Event('storage'));
+        window.dispatchEvent(new Event('db_sync'));
     },
 
     incrementLoad: (userId) => {
@@ -407,7 +455,7 @@ export const StorageService = {
         const today = getTodayStr();
 
         if (user.today_log?.date !== today) {
-            user.today_log = { date: today, arrived_at: null, finished_at: null, total_earned: 0, total_seconds: 0, total_loads: 0 };
+            user.today_log = { date: today, arrived_at: null, finished_at: null, total_earned: 0, total_seconds: 0, total_loads: 0, total_loading_seconds: 0 };
         }
 
         user.today_log.total_loads++;
@@ -420,7 +468,11 @@ export const StorageService = {
         }
         dayHistory.total_loads++;
 
-        StorageService.saveDB(dbState);
+        localStorage.setItem(DB_KEY, JSON.stringify(dbState));
+        StorageService.syncUserToFirebase(userId);
+
+        window.dispatchEvent(new Event('storage'));
+        window.dispatchEvent(new Event('db_sync'));
     },
 
     addSalaryAdjustment: (userId, type, amount, reason) => {
@@ -485,14 +537,18 @@ export const StorageService = {
         else if (sessionType === 'loading') todayHistory.total_loading_seconds += duration;
         else if (sessionType === 'broken') todayHistory.total_broken_seconds = (todayHistory.total_broken_seconds || 0) + duration;
 
-        StorageService.saveDB(dbState);
+        localStorage.setItem(DB_KEY, JSON.stringify(dbState));
+        StorageService.syncUserToFirebase(userId);
+
+        window.dispatchEvent(new Event('storage'));
+        window.dispatchEvent(new Event('db_sync'));
     },
 
     getWorkHistory: (userId, days = 7) => {
         const dbState = StorageService.getDB();
         const user = dbState.users.find(u => u.id === userId);
         if (!user?.work_history) return [];
-        return user.work_history.slice(-days).reverse();
+        return user.work_history.slice(-days);
     },
 
     getMonthlyStats: (userId) => {
@@ -505,7 +561,7 @@ export const StorageService = {
         const currentYear = now.getFullYear();
 
         const totalEarned = (user.work_history || []).reduce((sum, h) => {
-            const hDate = new Date(h.date.replace(/-/g, '/')); // Robust parsing for YYYY-MM-DD
+            const hDate = new Date(h.date.replace(/-/g, '/'));
             return (hDate.getMonth() === currentMonth && hDate.getFullYear() === currentYear) ? sum + (h.total_earned || 0) : sum;
         }, 0);
 
@@ -529,30 +585,21 @@ export const StorageService = {
 
     forceSyncToCloud: () => {
         const localDb = StorageService.getDB();
-        console.log('🚀 Manually forcing Local -> Cloud sync...');
         return set(ref(db, 'app_data'), localDb)
             .then(() => {
                 alert('Muvaffaqiyatli bulutga yuklandi!');
                 return true;
             })
             .catch(e => {
-                console.error('🔴 Force sync error:', e);
                 alert('Xatolik: ' + e.message);
                 return false;
             });
     },
 
-    // Toggle overtime permission for a driver
     toggleOvertimePermission: (userId, allowed) => {
-        const dbState = StorageService.getDB();
-        const user = dbState.users.find(u => u.id === userId);
-        if (user) {
-            user.overtime_allowed = allowed;
-            StorageService.saveDB(dbState);
-        }
+        return StorageService.updateUser(userId, { overtime_allowed: allowed });
     },
 
-    // Check if current time is within work hours
     isWithinWorkHours: (user) => {
         if (!user) return false;
         if (user.overtime_allowed) return true;
@@ -567,104 +614,52 @@ export const StorageService = {
         return currentHour >= startHour && currentHour < endHour;
     },
 
-    // Check if time is night work (before 8:00 or after 18:00)
     isNightTime: (hour) => {
         return hour < 8 || hour >= 18;
     },
 
-    // Format time with hours, minutes, seconds
     formatDetailedTime: (seconds) => {
         const hours = Math.floor(seconds / 3600);
         const minutes = Math.floor((seconds % 3600) / 60);
         const secs = seconds % 60;
 
-        if (hours > 0) {
-            return `${hours} soat ${minutes} minut ${secs} sekund`;
-        } else if (minutes > 0) {
-            return `${minutes} minut ${secs} sekund`;
-        } else {
-            return `${secs} sekund`;
-        }
+        if (hours > 0) return `${hours} soat ${minutes} minut ${secs} sekund`;
+        if (minutes > 0) return `${minutes} minut ${secs} sekund`;
+        return `${secs} sekund`;
     },
 
-    // Calculate daily earnings with penalties
-    calculateDailyEarnings: (user, date) => {
-        const now = new Date(date);
-        const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
-        const settings = StorageService.getSettings();
+    getLiveBreakdownStats: (driver) => {
+        const storedSeconds = driver.today_log?.total_broken_seconds || 0;
+        const storedEarnings = driver.today_log?.total_broken_earnings || 0;
 
-        // 1. Daily salary
-        const dailySalary = user.salary_base / daysInMonth;
-        const secondRate = dailySalary / (8 * 3600); // Per second rate
+        if (driver.status === 'broken' && driver.current_breakdown_start) {
+            const elapsedSeconds = Math.floor((Date.now() - driver.current_breakdown_start) / 1000);
 
-        // 2. Find history for this date
-        const history = user.work_history?.find(h => h.date === date);
-        if (!history) return { dailySalary: 0, workPenalty: 0, breakPenalty: 0, actualDailySalary: 0 };
+            const currentHour = new Date().getHours();
+            const isWorkHours = currentHour >= 8 && currentHour < 18;
 
-        // 3. Work time penalty (if worked less than 8 hours)
-        const requiredWorkSeconds = 8 * 3600; // 28,800 seconds
-        const actualWorkSeconds = (history.total_work_seconds || 0) + (history.total_loading_seconds || 0);
-        const workShortfall = Math.max(0, requiredWorkSeconds - actualWorkSeconds);
-        const workPenalty = workShortfall * secondRate;
+            let liveEarnings = 0; // Breakdown compensation is now 0% as per user request
 
-        // 4. Break time penalty (if break > 1 hour)
-        const allowedBreak = 3600; // 1 hour
-        const actualBreak = history.total_pause_seconds || history.total_break_seconds || 0;
-        const excessBreak = Math.max(0, actualBreak - allowedBreak);
-        const breakPenalty = excessBreak * secondRate;
-
-        // 5. Actual daily salary
-        // Start with base daily salary, subtract penalties
-        let actualDailySalary = Math.max(0, dailySalary - workPenalty - breakPenalty);
-
-        // 6. ADD BROKEN EARNINGS (20% compensation)
-        // We use the sum of breakdown_events as the source of truth to avoid
-        // synchronization issues between live accumulators and admin actions.
-        const breakdownEvents = history.breakdown_events || [];
-        const breakdownPay = breakdownEvents.reduce((sum, e) => sum + (e.earned || 0), 0);
-
-        if (breakdownPay > 0) {
-            actualDailySalary += breakdownPay;
+            return {
+                seconds: storedSeconds + elapsedSeconds,
+                earnings: storedEarnings + liveEarnings
+            };
         }
-
-        return {
-            dailySalary,
-            workPenalty,
-            breakPenalty,
-            actualDailySalary,
-            actualWorkSeconds,
-            actualBreak
-        };
+        return { seconds: storedSeconds, earnings: storedEarnings };
     },
 
-    // ============================================
-    // NEW SALARY SYSTEM EXPORTS
-    // ============================================
-
-    /**
-     * Get per-second salary rates
-     */
     getSecondRate: (monthly_salary, year, month) => {
         return getSecondRate(monthly_salary, year, month);
     },
 
-    /**
-     * Check late arrival
-     */
-    checkLateArrival: (actual_start) => {
-        return checkLateArrival(actual_start);
+    checkLateArrival: (actual_start, registration_time) => {
+        return checkLateArrival(actual_start, registration_time);
     },
 
-    /**
-     * Check lunch overtime
-     */
     checkLunchOvertime: (lunch_start, lunch_end) => {
         return checkLunchOvertime(lunch_start, lunch_end);
     },
 
-    /**
-     * Calculate daily earnings with penalties and breakdown
-     */
     calculateDailyEarnings: (driver, year, month) => {
         return calculateDailyEarnings(driver, year, month);
     }

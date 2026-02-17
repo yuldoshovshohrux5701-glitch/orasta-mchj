@@ -49,9 +49,9 @@ export const WorkProvider = ({ children }) => {
             const hour = now.getHours();
             const minute = now.getMinutes();
 
-            // If it's 18:00 or later and user is still working
-            if (hour >= 18 && ['working', 'loading', 'paused'].includes(user.status)) {
-                console.log('⏰ Auto day-end at 18:00');
+            // If it's 18:00 or later and user is still working, and overtime is NOT allowed
+            if (hour >= 18 && !user.overtime_allowed && ['working', 'loading', 'paused'].includes(user.status)) {
+                console.log('⏰ Auto day-end at 18:00 (Overtime not allowed)');
                 endDay();
             }
         };
@@ -104,8 +104,8 @@ export const WorkProvider = ({ children }) => {
                 console.log('🔄 Restoring today_log from existing history...');
                 currentUser.today_log = {
                     date: todayStr,
-                    work_seconds: existingHistory.work_seconds || 0,
-                    total_seconds: existingHistory.total_work_seconds || 0, // Mapping history format to log format
+                    total_seconds: (existingHistory.total_work_seconds || 0) + (existingHistory.total_loading_seconds || 0),
+                    total_loading_seconds: existingHistory.total_loading_seconds || 0,
                     total_pause_seconds: existingHistory.total_break_seconds || 0,
                     total_loads: existingHistory.total_loads || 0,
                     late_seconds: existingHistory.late_seconds || 0,
@@ -117,7 +117,8 @@ export const WorkProvider = ({ children }) => {
             } else {
                 currentUser.today_log = {
                     date: todayStr,
-                    work_seconds: 0,
+                    total_seconds: 0,
+                    total_loading_seconds: 0,
                     total_pause_seconds: 0,
                     total_loads: 0,
                     late_seconds: 0,
@@ -149,12 +150,13 @@ export const WorkProvider = ({ children }) => {
             }
 
             currentUser.pause_start = null;
-            StorageService.saveDB(dbState);
+            localStorage.setItem('orasta_v3_db', JSON.stringify(dbState)); // Ensure local is updated
+            StorageService.syncUserToFirebase(user.id);
         }
 
         // Check for late arrival (only on first start of the day)
         if (!currentUser.current_session || !currentUser.current_session.actual_start) {
-            const lateSeconds = StorageService.checkLateArrival(now);
+            const lateSeconds = StorageService.checkLateArrival(now, currentUser.created_at || currentUser.id);
             if (lateSeconds > 0) {
                 currentUser.today_log.late_seconds = lateSeconds;
                 console.log(`⏰ Late arrival: ${lateSeconds} seconds (${Math.floor(lateSeconds / 60)} minutes)`);
@@ -174,7 +176,8 @@ export const WorkProvider = ({ children }) => {
             };
         }
 
-        StorageService.saveDB(dbState);
+        localStorage.setItem('orasta_v3_db', JSON.stringify(dbState));
+        StorageService.syncUserToFirebase(user.id);
         setDriverStatus('working', { current_session: currentUser.current_session });
     };
 
@@ -205,7 +208,8 @@ export const WorkProvider = ({ children }) => {
             }
             currentUser.current_session.lunch_start = now;
 
-            StorageService.saveDB(dbState);
+            localStorage.setItem('orasta_v3_db', JSON.stringify(dbState));
+            StorageService.syncUserToFirebase(user.id);
             setUser(currentUser);
         }
     };
@@ -256,22 +260,32 @@ export const WorkProvider = ({ children }) => {
         if (existingHistory) {
             // Update existing
             existingHistory.total_earned = finalEarnings;
-            existingHistory.work_seconds = currentUser.today_log?.work_seconds || 0;
+            // IMPORTANT: Calculate work_seconds as TOTAL minus LOADING
+            existingHistory.total_loading_seconds = currentUser.today_log?.total_loading_seconds || 0;
+            existingHistory.total_work_seconds = Math.max(0, (currentUser.today_log?.total_seconds || 0) - (existingHistory.total_loading_seconds || 0));
+
             existingHistory.total_loads = currentUser.today_log?.total_loads || 0;
             existingHistory.late_seconds = currentUser.today_log?.late_seconds || 0;
             existingHistory.extra_lunch_seconds = currentUser.today_log?.extra_lunch_seconds || 0;
             existingHistory.is_broken = currentUser.today_log?.is_broken || false;
+            existingHistory.night_work_seconds = currentUser.today_log?.night_work_seconds || 0;
+            existingHistory.total_broken_seconds = currentUser.today_log?.total_broken_seconds || 0;
             existingHistory.penalties = currentUser.today_log?.penalties || { late: 0, lunch: 0 };
         } else {
             // Create new
+            const loadingSecs = currentUser.today_log?.total_loading_seconds || 0;
+            const totalSecs = currentUser.today_log?.total_seconds || 0;
             currentUser.work_history.push({
                 date: todayStr,
                 total_earned: finalEarnings,
-                work_seconds: currentUser.today_log?.work_seconds || 0,
+                total_loading_seconds: loadingSecs,
+                total_work_seconds: Math.max(0, totalSecs - loadingSecs),
                 total_loads: currentUser.today_log?.total_loads || 0,
                 late_seconds: currentUser.today_log?.late_seconds || 0,
                 extra_lunch_seconds: currentUser.today_log?.extra_lunch_seconds || 0,
                 is_broken: currentUser.today_log?.is_broken || false,
+                night_work_seconds: currentUser.today_log?.night_work_seconds || 0,
+                total_broken_seconds: currentUser.today_log?.total_broken_seconds || 0,
                 penalties: currentUser.today_log?.penalties || { late: 0, lunch: 0 }
             });
         }
@@ -280,7 +294,8 @@ export const WorkProvider = ({ children }) => {
         currentUser.status = 'finished';
         currentUser.current_session = null;
 
-        StorageService.saveDB(dbState);
+        localStorage.setItem('orasta_v3_db', JSON.stringify(dbState));
+        StorageService.syncUserToFirebase(user.id);
         setUser(currentUser);
 
         console.log(`✅ Day ended. Final earnings: ${finalEarnings.toLocaleString()} UZS`);
@@ -311,7 +326,8 @@ export const WorkProvider = ({ children }) => {
             currentUser.status = 'broken';
             currentUser.current_session = null;
 
-            StorageService.saveDB(dbState);
+            localStorage.setItem('orasta_v3_db', JSON.stringify(dbState));
+            StorageService.syncUserToFirebase(user.id);
             setUser(currentUser);
 
             console.log('🔧 Breakdown reported. Day earnings will be 20% of daily salary.');
@@ -327,7 +343,8 @@ export const WorkProvider = ({ children }) => {
             currentUser.status = 'idle';
             currentUser.current_session = null;
 
-            StorageService.saveDB(dbState);
+            localStorage.setItem('orasta_v3_db', JSON.stringify(dbState));
+            StorageService.syncUserToFirebase(user.id);
             setUser(currentUser);
 
             console.log('✅ Breakdown resolved. Status reset to idle.');
@@ -343,7 +360,8 @@ export const WorkProvider = ({ children }) => {
         // NEW SALARY SYSTEM: Daily salary based on worked days
         const now = new Date();
         const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
-        const dailySalary = sessionUser.salary_base / daysInMonth;
+        const monthlySalary = sessionUser.monthly_salary || sessionUser.salary_base || 5000000;
+        const dailySalary = monthlySalary / daysInMonth;
         const secondRate = dailySalary / (8 * 3600);
 
         // Process each second separately (day/night separation)
@@ -371,7 +389,7 @@ export const WorkProvider = ({ children }) => {
                 // Day time
                 if (isBroken) {
                     brokenSeconds++;
-                    totalEarnings += (secondRate * 0.2); // 20% rate
+                    // totalEarnings += (secondRate * 0.2); // 20% rate REMOVED as per user request
                 } else if (sessionUser.status === 'working' || sessionUser.status === 'loading') {
                     dayWorkSeconds++;
                     totalEarnings += secondRate;
@@ -397,7 +415,8 @@ export const WorkProvider = ({ children }) => {
             if (currentUser && currentUser.today_log) {
                 currentUser.today_log.night_work_seconds =
                     (currentUser.today_log.night_work_seconds || 0) + nightWorkSeconds;
-                StorageService.saveDB(dbState);
+                localStorage.setItem('orasta_v3_db', JSON.stringify(dbState));
+                StorageService.syncUserToFirebase(sessionUser.id);
             }
         }
 
@@ -423,14 +442,15 @@ export const WorkProvider = ({ children }) => {
             const currentUser = userRef.current;
             if (!currentUser) return;
 
-            const { status, salary_base } = currentUser;
+            const { status, monthly_salary, salary_base } = currentUser;
 
             // NEW SALARY SYSTEM: Daily salary based on worked days
             const now = new Date();
             const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
 
             // Calculate daily salary
-            const dailySalary = salary_base / daysInMonth;
+            const monthlySalary = monthly_salary || salary_base || 5000000;
+            const dailySalary = monthlySalary / daysInMonth;
             const secondRate = dailySalary / (8 * 3600); // Per second rate for 8-hour workday
 
             // Check working condition
@@ -443,14 +463,13 @@ export const WorkProvider = ({ children }) => {
 
             let earnedThisTick = 0;
 
-            // Only earn money during day hours (8:00-18:00)
-            if (!isNight) {
+            // Earn money during day hours (8:00-18:00) OR if overtime is allowed
+            if (!isNight || currentUser.overtime_allowed) {
                 if (shouldEarn) {
                     earnedThisTick = secondRate;
-                    // Cap at daily salary logic... (omitted for brevity, handled by endDay mostly)
                 } else if (isBroken) {
-                    // Broken: 20% of rate
-                    earnedThisTick = secondRate * 0.2;
+                    // Broken: No compensation as per user request
+                    earnedThisTick = 0;
                 }
             }
 
@@ -463,11 +482,12 @@ export const WorkProvider = ({ children }) => {
                     const userToUpdate = dbState.users.find(u => u.id === currentUser.id);
                     if (userToUpdate && userToUpdate.today_log) {
                         userToUpdate.today_log.night_work_seconds = (userToUpdate.today_log.night_work_seconds || 0) + 1;
-                        StorageService.saveDB(dbState);
+                        localStorage.setItem('orasta_v3_db', JSON.stringify(dbState));
+                        StorageService.syncUserToFirebase(currentUser.id);
                     }
                 }
 
-                // Log session (with calculated earnings)
+                // Log session (with high precision float earnings)
                 StorageService.logSession(currentUser.id, status, 1, earnedThisTick);
 
                 // Update last_sync timestamp for offline detection
@@ -475,7 +495,8 @@ export const WorkProvider = ({ children }) => {
                 const userToUpdate = dbState.users.find(u => u.id === currentUser.id);
                 if (userToUpdate && userToUpdate.current_session) {
                     userToUpdate.current_session.last_sync = Date.now();
-                    StorageService.saveDB(dbState);
+                    localStorage.setItem('orasta_v3_db', JSON.stringify(dbState));
+                    StorageService.syncUserToFirebase(currentUser.id);
                 }
             }
 
@@ -488,28 +509,7 @@ export const WorkProvider = ({ children }) => {
     }, [user?.id, user?.role]);
 
     // Check work hours and auto-end at 18:00
-    useEffect(() => {
-        if (!user || user.role !== 'driver') return;
 
-        const checkWorkHours = () => {
-            const now = new Date();
-            const currentHour = now.getHours();
-
-            // Auto-end at 18:00 if overtime not allowed AND NOT BROKEN? 
-            // If broken, maybe we shouldn't auto-end? 
-            // Assumption: Rules are same, so it ends at 18:00 regardless.
-            if (currentHour >= 18 && !user.overtime_allowed && user.status !== 'finished' && user.status !== 'idle') {
-                console.log('⏰ Auto-ending work at 18:00');
-                endDay();
-                alert('⏰ Ish vaqti tugadi! Ish avtomatik yakunlandi.');
-            }
-        };
-
-        const interval = setInterval(checkWorkHours, 60000);
-        checkWorkHours();
-
-        return () => clearInterval(interval);
-    }, [user?.id, user?.overtime_allowed, user?.status]);
 
     // Detect and recover offline sessions when app reopens
     useEffect(() => {

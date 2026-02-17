@@ -78,20 +78,10 @@ export default function DriverDashboard() {
     const seconds = today_log?.total_seconds || 0;
     const loads = today_log?.total_loads || 0;
 
-    // 1. Calculate DISPLAY SECONDS (Today's cumulative work time)
     const getDisplaySeconds = () => {
-        let totalSeconds = today_log?.work_seconds || 0;
-
-        // Add live elapsed time ONLY if currently working
-        if (['working', 'loading'].includes(status) && user.current_session?.start) {
-            const startTimestamp = Number(user.current_session.start);
-            if (!isNaN(startTimestamp)) {
-                const elapsed = Math.floor((Date.now() - startTimestamp) / 1000);
-                totalSeconds += Math.max(0, elapsed);
-            }
-        }
-
-        return totalSeconds;
+        // CRITICAL: today_log.total_seconds is ALREADY a live counter updated every 1s by WorkContext.
+        // Adding manual elapsed time here causes double-counting and UI discrepancy.
+        return today_log?.total_seconds || 0;
     };
 
     const displaySeconds = getDisplaySeconds();
@@ -107,55 +97,34 @@ export default function DriverDashboard() {
 
         const daysInMonth = new Date(year, month + 1, 0).getDate();
         const dailySalary = monthly_salary / daysInMonth;
-        const secondRate = dailySalary / (7 * 60 * 60);
+        const secondRate = dailySalary / (8 * 60 * 60);
 
-        // A. Sum ALL historical net earnings from this month (INCLUDING today if saved)
+        // A. Sum ALL historical net earnings from this month EXCLUDING today
         let monthHistoricalNet = 0;
-        let todayInHistory = null;
         if (user.work_history && Array.isArray(user.work_history)) {
             user.work_history.forEach(entry => {
-                if (entry.date.startsWith(currentMonthPrefix)) {
+                if (entry.date.startsWith(currentMonthPrefix) && entry.date !== today_log.date) {
                     monthHistoricalNet += (entry.total_earned || 0);
-                    if (entry.date === today_log.date) {
-                        todayInHistory = entry;
-                    }
                 }
             });
         }
 
-        // B. Calculate today's LIVE SESSION DELTA (only current session, not total)
-        let liveSessionDelta = 0;
-        let todayGross = 0;
-        let todayPenalties = 0;
-        let todayNet = 0;
+        // B. Calculate today's live stats
+        // History might store today's interim data, so we base our live view on displaySeconds
+        const todayGross = displaySeconds * secondRate;
+        const latePenalty = (today_log.late_seconds || 0) * secondRate;
+        const lunchPenalty = (today_log.extra_lunch_seconds || 0) * secondRate;
+        const todayPenalties = latePenalty + lunchPenalty;
+        const todayNet = Math.max(0, todayGross - todayPenalties);
 
-        if (today_log.is_broken) {
-            todayGross = Math.floor(dailySalary * 0.2);
-            todayNet = todayGross;
-        } else {
-            // Calculate based on TOTAL display seconds
-            todayGross = Math.floor(displaySeconds * secondRate);
-            const latePenalty = (today_log.late_seconds || 0) * secondRate;
-            const lunchPenalty = (today_log.extra_lunch_seconds || 0) * secondRate;
-            todayPenalties = Math.floor(latePenalty + lunchPenalty);
-            todayNet = Math.max(0, todayGross - todayPenalties);
-        }
-
-        // If today is already in history, only add the DELTA (new earnings since last save)
-        if (todayInHistory) {
-            liveSessionDelta = todayNet - (todayInHistory.total_earned || 0);
-        } else {
-            // If today is NOT in history yet, add full today's net
-            liveSessionDelta = todayNet;
-        }
-
-        const totalMonthlyNet = Math.floor(monthHistoricalNet + liveSessionDelta);
+        // Final month total
+        const totalMonthlyNet = Math.floor(monthHistoricalNet + todayNet);
 
         return {
             monthly_net: totalMonthlyNet,
-            today_gross: todayGross,
-            today_penalties: todayPenalties,
-            today_net: todayNet
+            today_gross: Math.floor(todayGross),
+            today_penalties: Math.floor(todayPenalties),
+            today_net: Math.floor(todayNet)
         };
     };
 
@@ -178,17 +147,7 @@ export default function DriverDashboard() {
             const currentHour = new Date().getHours();
             const isWorkHours = currentHour >= 8 && currentHour < 18;
 
-            let liveBreakdownEarnings = 0;
-            if (isWorkHours) {
-                // Calculate 20% compensation for live breakdown time ONLY during work hours
-                const today = new Date();
-                const year = today.getFullYear();
-                const month = today.getMonth();
-                const daysInMonth = new Date(year, month + 1, 0).getDate();
-                const dailySalary = monthly_salary / daysInMonth;
-                const secondRate = dailySalary / (7 * 60 * 60);
-                liveBreakdownEarnings = Math.floor(elapsedSeconds * secondRate * 0.2);
-            }
+            let liveBreakdownEarnings = 0; // No compensation as per user request
 
             return {
                 seconds: storedSeconds + elapsedSeconds,
@@ -258,8 +217,26 @@ export default function DriverDashboard() {
                     )}
                     <div>
                         <div style={{ fontWeight: '700', fontSize: '1.1rem', color: 'var(--text-primary)' }}>{user.name}</div>
-                        <div className={`status-${status}`} style={{ display: 'inline-block', marginTop: '4px' }}>
-                            {status === 'broken' ? 'MASHINA BUZILGAN' : status.toUpperCase()}
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '4px' }}>
+                            <div className={`status-${status}`}>
+                                {status === 'broken' ? 'MASHINA BUZILGAN' : status.toUpperCase()}
+                            </div>
+                            {StorageService.isNightTime(new Date().getHours()) && status !== 'idle' && status !== 'finished' && (
+                                <div style={{
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: '4px',
+                                    background: 'rgba(99, 102, 241, 0.2)',
+                                    color: '#818cf8',
+                                    padding: '2px 8px',
+                                    borderRadius: '12px',
+                                    fontSize: '0.7rem',
+                                    fontWeight: '700',
+                                    border: '1px solid rgba(99, 102, 241, 0.3)'
+                                }}>
+                                    <Moon size={10} /> TUNGI ISH
+                                </div>
+                            )}
                         </div>
                     </div>
                 </div>
@@ -333,52 +310,71 @@ export default function DriverDashboard() {
                         }}>
                             <div className="flex-between">
                                 <div>
-                                    <div style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', marginBottom: '0.5rem' }}>
-                                        Oylik Sof Daromad (Jonli)
+                                    <div style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', marginBottom: '0.5rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                                        {StorageService.isNightTime(new Date().getHours()) && status !== 'idle' && (
+                                            <span style={{ color: '#818cf8', display: 'flex', alignItems: 'center', gap: '4px', fontWeight: 'bold' }}>
+                                                <Moon size={14} /> Tungi ish rejimi
+                                            </span>
+                                        )}
+                                        {!StorageService.isNightTime(new Date().getHours()) && "Oylik Sof Daromad (Jonli)"}
+                                        {StorageService.isNightTime(new Date().getHours()) && status === 'idle' && "Oylik Sof Daromad (Jonli)"}
                                     </div>
                                     <div style={{ fontSize: '2rem', fontWeight: '800', color: 'var(--accent-success)' }}>
                                         {formatCurrency(displayEarnings)}
                                     </div>
                                     {/* Detailed breakdown for today's contribution */}
-                                    <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', marginTop: '0.5rem', opacity: 0.8 }}>
-                                        <div>Bugun ishlangan (sof): {formatCurrency(earnings.today_net)}</div>
-                                        {earnings.today_penalties > 0 && (
-                                            <div style={{ color: 'var(--accent-danger)' }}>Bugungi jarima: -{formatCurrency(earnings.today_penalties)}</div>
-                                        )}
+                                    <div style={{ fontSize: '1.25rem', color: 'var(--text-muted)', marginBottom: '1.5rem', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                            <span>Bugun ishlangan (sof):</span>
+                                            <span style={{ color: earnings.today_net > 0 ? 'var(--accent-success)' : 'var(--text-primary)', fontWeight: '700' }}>
+                                                {formatCurrency(earnings.today_net)}
+                                            </span>
+                                        </div>
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.9rem', opacity: 0.8 }}>
+                                            <span>Yalpi jami (daromad):</span>
+                                            <span>{formatCurrency(earnings.today_gross)}</span>
+                                        </div>
                                     </div>
-                                    {/* Penalties delay labels */}
-                                    {(today_log?.late_seconds > 0 || today_log?.extra_lunch_seconds > 0) && (
-                                        <div style={{ fontSize: '0.75rem', color: 'var(--accent-danger)', marginTop: '0.8rem', padding: '4px 8px', background: 'rgba(239, 68, 68, 0.1)', borderRadius: '4px' }}>
-                                            {today_log?.late_seconds > 0 && (
-                                                <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                                                    <Clock size={12} /> Kechikish: {Math.floor(today_log.late_seconds / 60)} min
-                                                </div>
-                                            )}
-                                            {today_log?.extra_lunch_seconds > 0 && (
-                                                <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginTop: '2px' }}>
-                                                    <Coffee size={12} /> Tushlik ortiq: {Math.floor(today_log.extra_lunch_seconds / 60)} min
-                                                </div>
-                                            )}
+                                    {earnings.today_penalties > 0 && (
+                                        <div style={{ color: 'var(--accent-danger)', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                            {StorageService.isNightTime(new Date().getHours()) && <Sun size={10} />}
+                                            {StorageService.isNightTime(new Date().getHours()) ? 'Kunduzgi smenadan jarima: ' : 'Bugungi jarima: '}
+                                            -{formatCurrency(earnings.today_penalties)}
                                         </div>
                                     )}
                                 </div>
-                                <div style={{ textAlign: 'right' }}>
-                                    <div style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', marginBottom: '0.5rem' }}>Vaqt</div>
-                                    <div style={{ fontSize: '1.5rem', fontWeight: '700', color: 'var(--text-primary)' }}>{formatTime(displaySeconds)}</div>
-                                </div>
+                                {/* Penalties delay labels */}
+                                {(today_log?.late_seconds > 0 || today_log?.extra_lunch_seconds > 0) && (
+                                    <div style={{ fontSize: '0.75rem', color: 'var(--accent-danger)', marginTop: '0.8rem', padding: '4px 8px', background: 'rgba(239, 68, 68, 0.1)', borderRadius: '4px' }}>
+                                        {today_log?.late_seconds > 0 && (
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                                                <Clock size={12} /> Kechikish: {Math.floor(today_log.late_seconds / 60)} min
+                                            </div>
+                                        )}
+                                        {today_log?.extra_lunch_seconds > 0 && (
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginTop: '2px' }}>
+                                                <Coffee size={12} /> Tushlik ortiq: {Math.floor(today_log.extra_lunch_seconds / 60)} min
+                                            </div>
+                                        )}
+                                    </div>
+                                )}
                             </div>
-                            <div style={{
-                                marginTop: '1.5rem',
-                                paddingTop: '1rem',
-                                borderTop: '1px solid rgba(16, 185, 129, 0.3)',
-                                display: 'flex',
-                                justifyContent: 'space-between',
-                                fontSize: '1rem',
-                                color: 'var(--text-secondary)'
-                            }}>
-                                <span>Yuklar soni:</span>
-                                <span style={{ fontWeight: '700', color: 'var(--accent-success)' }}>{loads} ta</span>
+                            <div style={{ textAlign: 'right' }}>
+                                <div style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', marginBottom: '0.5rem' }}>Vaqt</div>
+                                <div style={{ fontSize: '1.5rem', fontWeight: '700', color: 'var(--text-primary)' }}>{formatTime(displaySeconds)}</div>
                             </div>
+                        </div>
+                        <div style={{
+                            marginTop: '1.5rem',
+                            paddingTop: '1rem',
+                            borderTop: '1px solid rgba(16, 185, 129, 0.3)',
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            fontSize: '1rem',
+                            color: 'var(--text-secondary)'
+                        }}>
+                            <span>Yuklar soni:</span>
+                            <span style={{ fontWeight: '700', color: 'var(--accent-success)' }}>{loads} ta</span>
                         </div>
 
                         {/* Breakdown Stats - Show if any breakdown happened today */}
@@ -391,16 +387,10 @@ export default function DriverDashboard() {
                             }}>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '0.5rem' }}>
                                     <Wrench size={24} className="text-red-500" />
-                                    <div>
-                                        <div style={{ fontSize: '0.875rem', color: 'var(--text-secondary)' }}>Buzilgan vaqt:</div>
+                                    <div style={{ display: 'flex', flexDirection: 'column' }}>
+                                        <div style={{ fontSize: '0.875rem', color: '#94A3B8' }}>Buzilgan vaqt:</div>
                                         <div style={{ fontSize: '1.25rem', fontWeight: '700', color: 'var(--text-primary)' }}>
                                             {formatTime(breakdownStats.seconds)}
-                                        </div>
-                                    </div>
-                                    <div style={{ marginLeft: 'auto', textAlign: 'right' }}>
-                                        <div style={{ fontSize: '0.875rem', color: 'var(--text-secondary)' }}>Kompensatsiya (20%):</div>
-                                        <div style={{ fontSize: '1.25rem', fontWeight: '700', color: '#F87171' }}>
-                                            {formatCurrency(breakdownStats.earnings)}
                                         </div>
                                     </div>
                                 </div>
@@ -488,18 +478,22 @@ export default function DriverDashboard() {
                                     (() => {
                                         const now = new Date();
                                         const hour = now.getHours();
-                                        const canStart = hour >= 4 && hour < 18;
-                                        const isTooLate = hour >= 18;
+                                        // FIXED: Allow starting after 18:00 if overtime is allowed
+                                        const canStart = (hour >= 4 && hour < 18) || (hour >= 18 && user.overtime_allowed);
+                                        const isTooLate = hour >= 18 && !user.overtime_allowed;
+                                        const isNightWork = hour >= 18 || hour < 8;
 
                                         return (
                                             <div className="card text-center" style={{ padding: '2rem' }}>
                                                 <div style={{ fontSize: '3.5rem', marginBottom: '1.5rem' }}>🚚</div>
                                                 <h3 className="text-xl font-bold mb-2" style={{ color: 'var(--text-primary)' }}>Xush kelibsiz!</h3>
                                                 <p style={{ color: 'var(--text-secondary)', marginBottom: '2rem' }}>
-                                                    Bugungi ishni boshlash uchun pastdagi tugmani bosing.
+                                                    {isNightWork && user.overtime_allowed
+                                                        ? '🌙 Tungi ishni boshlash uchun pastdagi tugmani bosing.'
+                                                        : 'Bugungi ishni boshlash uchun pastdagi tugmani bosing.'}
                                                 </p>
 
-                                                {!canStart && isTooLate && (
+                                                {isTooLate && (
                                                     <div style={{
                                                         background: '#FEE2E2',
                                                         color: '#991B1B',
@@ -508,7 +502,7 @@ export default function DriverDashboard() {
                                                         marginBottom: '1rem',
                                                         fontSize: '0.9rem'
                                                     }}>
-                                                        ⏰ Ish vaqti tugadi (18:00)
+                                                        ⏰ Ish vaqti tugadi (18:00). Tungi ish uchun admin ruxsati kerak.
                                                     </div>
                                                 )}
 
@@ -585,10 +579,10 @@ export default function DriverDashboard() {
                                         <Wrench size={48} className="text-danger mb-3 animate-pulse" />
                                         <h3 className="mb-2 font-bold text-danger" style={{ fontSize: '1.5rem' }}>MASHINA BUZILGAN</h3>
                                         <p style={{ color: 'var(--text-secondary)', marginBottom: '1.5rem' }}>
-                                            Hozirgi vaqtda sizga 20% kompensatsiya hisoblanmoqda.
+                                            Mashina tuzatilmaguncha daromad hisoblanmaydi.
                                         </p>
                                         <div style={{ fontSize: '1.25rem', fontWeight: 'bold', marginBottom: '1.5rem', color: 'var(--text-primary)' }}>
-                                            {formatTime(Date.now() / 1000 - (user.current_breakdown_start ? user.current_breakdown_start / 1000 : Date.now() / 1000))}
+                                            {formatTime(breakdownStats.seconds)}
                                         </div>
                                         <button
                                             onClick={resolveBreakdown}
@@ -722,24 +716,52 @@ export default function DriverDashboard() {
                     <div className="fade-in flex-col gap-4">
                         <h2 className="text-lg font-bold">Ish Tarixi</h2>
                         {user.work_history && user.work_history.length > 0 ? (
-                            user.work_history.slice(-7).reverse().map((h, i) => (
-                                <div key={i} className="card" style={{ padding: '1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                    <div>
-                                        <div className="font-bold">{h.date}</div>
-                                        <div style={{ fontSize: '0.8rem', color: '#666' }}>
-                                            🌞 {formatTime(h.total_work_seconds)} ish | {h.total_loads || 0} yuk
-                                        </div>
-                                        {h.night_work_seconds > 0 && (
-                                            <div style={{ fontSize: '0.75rem', color: '#94A3B8', marginTop: '0.25rem' }}>
-                                                🌙 {StorageService.formatDetailedTime(h.night_work_seconds)} tungi
+                            user.work_history.slice(-7).reverse().map((h, i) => {
+                                // CRITICAL: For today's entry in history, show the same NET as dashboard
+                                const isToday = h.date === today_log.date;
+                                const displayEarned = isToday ? earnings.today_net : h.total_earned;
+
+                                return (
+                                    <div key={i} className="card" style={{
+                                        padding: '1.25rem',
+                                        display: 'flex',
+                                        flexDirection: 'column',
+                                        gap: '0.75rem',
+                                        background: 'var(--card-bg)'
+                                    }}>
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                            <div className="font-bold" style={{ fontSize: '1.1rem' }}>{h.date} {isToday && <span style={{ fontSize: '0.7rem', color: 'var(--accent-success)', marginLeft: '4px' }}>(Bugun)</span>}</div>
+                                            <div className="text-primary font-bold" style={{ fontSize: '1.1rem' }}>
+                                                {formatCurrency(displayEarned)}
                                             </div>
-                                        )}
+                                        </div>
+
+                                        <div style={{
+                                            display: 'grid',
+                                            gridTemplateColumns: '1fr 1fr',
+                                            gap: '0.75rem',
+                                            fontSize: '0.85rem'
+                                        }}>
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--text-secondary)' }}>
+                                                <Sun size={14} className="text-warning" />
+                                                <span>{formatTime(h.total_work_seconds || (h.total_seconds || 0))} ish</span>
+                                            </div>
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--text-secondary)' }}>
+                                                <Moon size={14} className="text-indigo-400" />
+                                                <span>{StorageService.formatDetailedTime(h.night_work_seconds || 0)} tungi</span>
+                                            </div>
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--text-secondary)' }}>
+                                                <Wrench size={14} className="text-red-400" />
+                                                <span>{formatTime(h.total_broken_seconds || 0)} buzilgan</span>
+                                            </div>
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--text-secondary)' }}>
+                                                <Zap size={14} className="text-success" />
+                                                <span>{h.total_loads || 0} yuk</span>
+                                            </div>
+                                        </div>
                                     </div>
-                                    <div className="text-primary font-bold">
-                                        {formatCurrency(h.total_earned)}
-                                    </div>
-                                </div>
-                            ))
+                                );
+                            })
                         ) : <p className="text-center text-light p-4">Hali tarix yo'q</p>}
                     </div>
                 )}
@@ -860,6 +882,6 @@ export default function DriverDashboard() {
                     <span style={{ fontSize: '0.75rem', fontWeight: activeTab === 'profile' ? '600' : '400' }}>Profil</span>
                 </button>
             </div>
-        </div>
+        </div >
     );
 }
