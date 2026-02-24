@@ -95,95 +95,108 @@ export const WorkProvider = ({ children }) => {
         const today = new Date();
         const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
 
-        // Initialize today_log if needed
-        if (!currentUser.today_log || currentUser.today_log.date !== todayStr) {
-            // Check if there is existing history for today to RESUME from
-            const existingHistory = currentUser.work_history?.find(h => h.date === todayStr);
+        if (!currentUser) return;
 
-            if (existingHistory) {
-                console.log('🔄 Restoring today_log from existing history...');
-                currentUser.today_log = {
-                    date: todayStr,
-                    total_seconds: (existingHistory.total_work_seconds || 0) + (existingHistory.total_loading_seconds || 0),
-                    total_loading_seconds: existingHistory.total_loading_seconds || 0,
-                    total_pause_seconds: existingHistory.total_break_seconds || 0,
-                    total_loads: existingHistory.total_loads || 0,
-                    late_seconds: existingHistory.late_seconds || 0,
-                    extra_lunch_seconds: existingHistory.extra_lunch_seconds || 0,
-                    is_broken: existingHistory.is_broken || false,
-                    total_earned: existingHistory.total_earned || 0,
-                    penalties: existingHistory.penalties || { late: 0, lunch: 0 }
-                };
-            } else {
-                currentUser.today_log = {
-                    date: todayStr,
-                    total_seconds: 0,
-                    total_loading_seconds: 0,
-                    total_pause_seconds: 0,
-                    total_loads: 0,
-                    late_seconds: 0,
-                    extra_lunch_seconds: 0,
-                    is_broken: false,
-                    total_earned: 0,
-                    penalties: { late: 0, lunch: 0 }
-                };
-            }
+        // Ensure today_log exists
+        if (!currentUser.today_log || currentUser.today_log.date !== todayStr) {
+            let historyEntry = currentUser.work_history?.find(h => h.date === todayStr);
+            currentUser.today_log = historyEntry ? {
+                date: todayStr,
+                total_seconds: (historyEntry.total_work_seconds || 0) + (historyEntry.total_loading_seconds || 0), // Sum work and loading for total_seconds
+                total_loading_seconds: historyEntry.total_loading_seconds || 0,
+                total_pause_seconds: historyEntry.total_break_seconds || 0, // Assuming break_seconds maps to pause_seconds
+                total_loads: historyEntry.total_loads || 0,
+                late_seconds: historyEntry.late_seconds || 0,
+                late_seconds_fixed: historyEntry.late_seconds !== undefined && historyEntry.late_seconds > 0, // If late_seconds exists, it's fixed
+                extra_lunch_seconds: historyEntry.extra_lunch_seconds || 0,
+                is_broken: historyEntry.is_broken || false,
+                total_earned: historyEntry.total_earned || 0,
+                penalties: historyEntry.penalties || { late: 0, lunch: 0 }
+            } : {
+                date: todayStr,
+                total_seconds: 0,
+                total_loading_seconds: 0,
+                total_pause_seconds: 0,
+                total_loads: 0,
+                late_seconds: 0,
+                late_seconds_fixed: false,
+                extra_lunch_seconds: 0,
+                is_broken: false,
+                total_earned: 0,
+                penalties: { late: 0, lunch: 0 }
+            };
         }
 
-        // If resuming from pause, calculate pause duration
-        if (currentUser && currentUser.pause_start) {
+        // Handle pause duration if resuming
+        if (currentUser.pause_start) {
             const pauseDuration = Math.floor((now - currentUser.pause_start) / 1000);
-
-            // Check if this was a lunch break
             if (currentUser.current_session?.lunch_start) {
                 const extraLunchSeconds = StorageService.checkLunchOvertime(currentUser.current_session.lunch_start, now);
                 if (extraLunchSeconds > 0) {
-                    currentUser.today_log.extra_lunch_seconds += extraLunchSeconds;
+                    currentUser.today_log.extra_lunch_seconds = (currentUser.today_log.extra_lunch_seconds || 0) + extraLunchSeconds;
                     console.log(`🍽️ Lunch overtime: ${extraLunchSeconds} seconds (${Math.floor(extraLunchSeconds / 60)} minutes)`);
                 }
-                currentUser.current_session.lunch_start = null; // Clear lunch tracking
+                currentUser.current_session.lunch_start = null;
             }
-
-            // Update today_log with pause time
-            if (currentUser.today_log) {
-                currentUser.today_log.total_pause_seconds = (currentUser.today_log.total_pause_seconds || 0) + pauseDuration;
-            }
-
+            currentUser.today_log.total_pause_seconds = (currentUser.today_log.total_pause_seconds || 0) + pauseDuration;
             currentUser.pause_start = null;
-            localStorage.setItem('orasta_v3_db', JSON.stringify(dbState)); // Ensure local is updated
-            StorageService.syncUserToFirebase(user.id);
         }
 
-        // Check for late arrival (only on first start of the day)
-        if (!currentUser.current_session || !currentUser.current_session.actual_start) {
+        // ATOMIC UPDATE DATA
+        const updates = { status: 'working' };
+
+        // 1. Arrival/Late Check (only once per day)
+        if (!currentUser.today_log.late_seconds_fixed) {
             const lateSeconds = StorageService.checkLateArrival(now, currentUser.created_at || currentUser.id);
+            currentUser.today_log.late_seconds = lateSeconds;
+            currentUser.today_log.late_seconds_fixed = true;
             if (lateSeconds > 0) {
-                currentUser.today_log.late_seconds = lateSeconds;
                 console.log(`⏰ Late arrival: ${lateSeconds} seconds (${Math.floor(lateSeconds / 60)} minutes)`);
             }
-            currentUser.current_session = {
-                start: now,
-                actual_start: now,
-                type: 'work',
-                last_sync: now
-            };
-        } else {
-            currentUser.current_session = {
-                ...currentUser.current_session,
-                start: now,
-                type: 'work',
-                last_sync: now
-            };
         }
+        updates.today_log = currentUser.today_log;
 
-        localStorage.setItem('orasta_v3_db', JSON.stringify(dbState));
-        StorageService.syncUserToFirebase(user.id);
-        setDriverStatus('working', { current_session: currentUser.current_session });
+        // 2. Session Update
+        const actualStart = currentUser.current_session?.actual_start || now;
+        updates.current_session = {
+            start: now,
+            actual_start: actualStart,
+            type: 'work',
+            last_sync: now
+        };
+
+        const updatedUser = StorageService.updateUser(user.id, updates);
+        setUser(updatedUser);
     };
 
     const startLoading = () => {
         // "Yuk Ortish"
-        setDriverStatus('loading', { current_session: { start: Date.now(), type: 'loading', last_sync: Date.now() } });
+        const dbState = StorageService.getDB();
+        const currentUser = dbState.users.find(u => u.id === user.id);
+        const now = Date.now();
+
+        if (currentUser) {
+            // First time reporting arrival for today?
+            if (!currentUser.today_log.late_seconds_fixed) {
+                const lateSeconds = StorageService.checkLateArrival(now, currentUser.created_at || currentUser.id);
+                currentUser.today_log.late_seconds = lateSeconds;
+                currentUser.today_log.late_seconds_fixed = true;
+            }
+
+            const actualStart = currentUser.current_session?.actual_start || now;
+
+            const updatedUser = StorageService.updateUser(user.id, {
+                status: 'loading',
+                today_log: currentUser.today_log, // Important to save the flag!
+                current_session: {
+                    start: now,
+                    actual_start: actualStart,
+                    type: 'loading',
+                    last_sync: now
+                }
+            });
+            setUser(updatedUser);
+        }
     };
 
     const stopLoading = () => {
