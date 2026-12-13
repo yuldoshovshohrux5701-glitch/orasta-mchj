@@ -11,15 +11,13 @@ const DEFAULT_SETTINGS = {
     max_salary_base: 50000000,
     fuel_price_per_liter: 12000, // UZS per liter
     public_contract: "1. ORASTA AVTO MCHJ va Haydovchi o'rtasidagi Shartnoma.\n2. Har bir ish kuni 8 soat deb hisoblanadi.\n3. Yo'l harakati qoidalariga rioya qilish shart.",
-    sms_email: 'yuldoshovshohrux390@gmail.com', // Eskiz.uz email
-    sms_password: 'Shohrux5701', // Eskiz.uz password
     default_work_start: '08:00',
     default_work_end: '18:00',
     auto_end_enabled: true
 };
 
 const DEFAULT_USERS = [
-    { id: 99, name: 'Admin', role: 'admin', pin: '9091' }
+    { id: 99, name: 'Admin', role: 'admin' } // PIN faqat bazada saqlanadi
 ];
 
 const DB_KEY = 'orasta_v3_db';
@@ -173,16 +171,8 @@ export const StorageService = {
             if (data) {
                 console.log('🔄 Syncing from Firebase...');
 
-                // FORCE UPDATE: Ensure admin PIN is always 9091
                 if (data.users && data.users.length > 0) {
                     let needsUpdate = false;
-
-                    const adminUser = data.users.find(u => u.id === 99);
-                    if (adminUser && adminUser.pin !== '9091') {
-                        console.log('🔧 Updating admin PIN to 9091...');
-                        adminUser.pin = '9091';
-                        needsUpdate = true;
-                    }
 
                     // MIGRATION: Ensure all drivers have monthly_salary
                     data.users.forEach(u => {
@@ -297,6 +287,25 @@ export const StorageService = {
         window.dispatchEvent(new Event('storage'));
         window.dispatchEvent(new Event('db_sync'));
         return updatedUser;
+    },
+
+    // Admin PIN kodini almashtirish. Xato bo'lsa matnini, muvaffaqiyatli bo'lsa null qaytaradi.
+    changeAdminPin: async (userId, currentPin, newPin) => {
+        const dbState = StorageService.getDB();
+        const userIndex = dbState.users.findIndex(u => u.id === userId && u.role === 'admin');
+        if (userIndex === -1) return 'Admin topilmadi.';
+        if (dbState.users[userIndex].pin !== currentPin) return "Joriy PIN noto'g'ri.";
+        if (!/^[0-9]{4}$/.test(newPin)) return "Yangi PIN 4 ta raqamdan iborat bo'lishi kerak.";
+        if (newPin === currentPin) return 'Yangi PIN eskisidan farq qilishi kerak.';
+        if (dbState.users.some(u => u.id !== userId && u.pin === newPin)) return 'Bu PIN band. Boshqasini tanlang.';
+        if (!isCloudConnected || !isInitializedFromFirebase) return "Internet aloqasi yo'q. Keyinroq urinib ko'ring.";
+        try {
+            // Baza o'zgarishi onValue orqali shu qurilmaga ham qaytadi
+            await update(ref(db, `app_data/users/${userIndex}`), { pin: newPin });
+            return null;
+        } catch (e) {
+            return 'Saqlanmadi: ' + e.message;
+        }
     },
 
     getSettings: () => {
@@ -575,7 +584,9 @@ export const StorageService = {
 
     clearDB: () => {
         if (confirm('Barcha ma\'lumotlar (Firebase-dagi ham) o\'chib ketadi. Rozimisiz?')) {
-            set(ref(db, 'app_data'), null).then(() => {
+            // Admin hisobi PIN kodi bilan saqlanadi, aks holda tizimga hech kim kira olmay qoladi
+            const admins = StorageService.getDB().users.filter(u => u.role === 'admin');
+            set(ref(db, 'app_data'), { settings: DEFAULT_SETTINGS, users: admins, logs: [] }).then(() => {
                 localStorage.removeItem(DB_KEY);
                 localStorage.removeItem('v3_user');
                 window.location.reload();

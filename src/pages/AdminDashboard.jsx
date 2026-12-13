@@ -136,6 +136,25 @@ export default function AdminDashboard() {
     const [db, setDb] = useState(StorageService.getDB());
     const [editingSalary, setEditingSalary] = useState({}); // Track editing state per driver
     const [settings, setSettings] = useState(StorageService.getSettings());
+    const [pinForm, setPinForm] = useState({ current: '', next: '', repeat: '' });
+    const [pinSaving, setPinSaving] = useState(false);
+
+    const handleChangePin = async (e) => {
+        e.preventDefault();
+        if (pinForm.next !== pinForm.repeat) {
+            alert('Yangi PIN kodlar bir xil emas.');
+            return;
+        }
+        setPinSaving(true);
+        const error = await StorageService.changeAdminPin(user.id, pinForm.current, pinForm.next);
+        setPinSaving(false);
+        if (error) {
+            alert(error);
+            return;
+        }
+        setPinForm({ current: '', next: '', repeat: '' });
+        alert('PIN kod almashtirildi!');
+    };
 
     // Fix Leaflet Marker Icon
     useEffect(() => {
@@ -991,6 +1010,36 @@ export default function AdminDashboard() {
                                 <button className="btn btn-primary" onClick={() => alert('Saqlandi!')}>
                                     <CheckCircle size={18} className="mr-2" /> Saqlash
                                 </button>
+
+                                <form onSubmit={handleChangePin} style={{ marginTop: '2rem', borderTop: '1px solid #eee', paddingTop: '1rem' }}>
+                                    <h4 className="font-bold mb-2">Admin PIN kodini almashtirish</h4>
+                                    {[
+                                        ['current', 'Joriy PIN'],
+                                        ['next', 'Yangi PIN (4 ta raqam)'],
+                                        ['repeat', 'Yangi PIN (takrorlang)']
+                                    ].map(([key, label]) => (
+                                        <div key={key} className="mb-4">
+                                            <label htmlFor={`pin-${key}`} className="text-sm font-bold block mb-1">{label}</label>
+                                            <input
+                                                id={`pin-${key}`}
+                                                type="password"
+                                                inputMode="numeric"
+                                                autoComplete="off"
+                                                maxLength={4}
+                                                required
+                                                className="input"
+                                                value={pinForm[key]}
+                                                onChange={(e) => {
+                                                    const value = e.target.value.replace(/\D/g, '');
+                                                    setPinForm(f => ({ ...f, [key]: value }));
+                                                }}
+                                            />
+                                        </div>
+                                    ))}
+                                    <button type="submit" className="btn btn-primary" disabled={pinSaving}>
+                                        {pinSaving ? 'Saqlanmoqda...' : 'PIN kodni almashtirish'}
+                                    </button>
+                                </form>
 
                                 <div style={{ marginTop: '2rem', borderTop: '1px solid #eee', paddingTop: '1rem' }}>
                                     <h4 className="text-red-500 font-bold mb-2">Havf Hududi</h4>
